@@ -44,10 +44,18 @@ export interface AddReceiptResult {
   duplicate: boolean;
 }
 
-export async function addReceipt(
+// Validate the file and compute its hash without touching storage. Used by
+// the Add Payment modal to show a dedupe notice before the user commits —
+// no orphan blobs land in IDB if they cancel out of the flow.
+export interface DuplicateCheck {
+  sha256: string;
+  existing: FinancialReceipt | null;
+}
+
+export async function checkReceiptDuplicate(
   file: File,
   existingReceipts: readonly FinancialReceipt[],
-): Promise<AddReceiptResult> {
+): Promise<DuplicateCheck> {
   if (file.size > MAX_RECEIPT_SIZE) {
     throw new Error(
       `Receipt is too large (${formatReceiptSize(file.size)}); maximum is 10 MB.`,
@@ -58,13 +66,14 @@ export async function addReceipt(
       `Unsupported file type${file.type ? `: ${file.type}` : ''}. Accepted: PDF, JPG, PNG.`,
     );
   }
-
   const sha256 = await hashFile(file);
-  const existing = existingReceipts.find(r => r.sha256 === sha256);
-  if (existing) {
-    return { receipt: existing, duplicate: true };
-  }
+  const existing = existingReceipts.find(r => r.sha256 === sha256) ?? null;
+  return { sha256, existing };
+}
 
+// Write the blob and (best-effort) a thumbnail to IDB, then return the
+// metadata. Callers only reach here after the user confirms a save.
+export async function storeNewReceipt(file: File, sha256: string): Promise<FinancialReceipt> {
   const receipt: FinancialReceipt = {
     id: crypto.randomUUID(),
     fileName: file.name,
@@ -74,15 +83,26 @@ export async function addReceipt(
     createdAt: Date.now(),
   };
   await putReceipt(receipt.id, file);
-  // Thumbnail is best-effort — a failure here (e.g. pdf.js worker blocked,
-  // huge PDF, OOM on mobile) must not fail the upload. The viewer / list
-  // can regenerate lazily on next render.
+  // Thumbnail is best-effort — a failure here (pdf.js worker blocked, huge
+  // PDF, OOM on mobile) must not fail the upload. Lists regenerate lazily.
   try {
     const thumb = await makeThumbnail(file);
     if (thumb) await putThumbnail(receipt.id, thumb);
   } catch (e) {
     console.warn('Failed to store thumbnail', e);
   }
+  return receipt;
+}
+
+export async function addReceipt(
+  file: File,
+  existingReceipts: readonly FinancialReceipt[],
+): Promise<AddReceiptResult> {
+  const check = await checkReceiptDuplicate(file, existingReceipts);
+  if (check.existing) {
+    return { receipt: check.existing, duplicate: true };
+  }
+  const receipt = await storeNewReceipt(file, check.sha256);
   return { receipt, duplicate: false };
 }
 

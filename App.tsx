@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Invoice, View, UserProfile, BankDetail, FinancialData } from './types';
+import { Invoice, View, UserProfile, BankDetail, FinancialData, FinancialPayment, FinancialReceipt } from './types';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { InvoiceList } from './components/InvoiceList';
@@ -91,6 +91,19 @@ const App: React.FC = () => {
     };
     setFinancialData(safe);
     localStorage.setItem(FINANCIALS_KEY, JSON.stringify(safe));
+  };
+
+  const handleSavePayment = (payment: FinancialPayment, newReceipt: FinancialReceipt | null) => {
+    setFinancialData(prev => {
+      const next: FinancialData = {
+        ...prev,
+        payments: [...prev.payments, payment],
+        receipts: newReceipt ? [...prev.receipts, newReceipt] : prev.receipts,
+        lastUpdated: Date.now(),
+      };
+      localStorage.setItem(FINANCIALS_KEY, JSON.stringify(next));
+      return next;
+    });
   };
 
   const handleSaveBanks = (newBanks: BankDetail[]) => {
@@ -276,9 +289,7 @@ const App: React.FC = () => {
             receipts={financialData.receipts}
             currency={financialData.currency}
             onBack={() => setView('financials')}
-            onAddPayment={() => { /* wired in commit 9 */ }}
-            onLogPayment={() => { /* wired in commit 9 */ }}
-            onUploadReceipt={() => { /* wired in commit 9 */ }}
+            onSavePayment={handleSavePayment}
             onViewReceipt={() => { /* wired in commit 10 */ }}
           />
         )}
