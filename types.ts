@@ -44,7 +44,7 @@ export interface Invoice {
   signatureHorizontalPosition?: number;
 }
 
-export type View = 'dashboard' | 'list' | 'create' | 'edit' | 'view' | 'profile' | 'banks' | 'financials';
+export type View = 'dashboard' | 'list' | 'create' | 'edit' | 'view' | 'profile' | 'banks' | 'financials' | 'monthly';
 
 export interface FinancialBankBalance {
   id: string;

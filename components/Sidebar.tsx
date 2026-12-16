@@ -46,6 +46,9 @@ const BanksIcon = () => (
 const FinancialsIcon = () => (
   <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
 );
+const MonthlyIcon = () => (
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+);
 const ProfileIcon = () => (
   <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
 );
@@ -55,6 +58,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'invoices', label: 'Invoices', matches: ['list', 'create', 'edit', 'view'], target: 'list', icon: <InvoicesIcon /> },
   { key: 'banks', label: 'Bank balances', matches: ['banks'], target: 'banks', icon: <BanksIcon /> },
   { key: 'financials', label: 'Financials', matches: ['financials'], target: 'financials', icon: <FinancialsIcon /> },
+  { key: 'monthly', label: 'Monthly tracker', matches: ['monthly'], target: 'monthly', icon: <MonthlyIcon /> },
   { key: 'profile', label: 'Profile', matches: ['profile'], target: 'profile', icon: <ProfileIcon /> },
 ];
 

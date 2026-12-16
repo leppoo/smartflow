@@ -9,6 +9,7 @@ import { InvoicePreview } from './components/InvoicePreview';
 import { ProfileView } from './components/ProfileView';
 import { BankManagementView } from './components/BankManagementView';
 import { FinancialTrackingView } from './components/FinancialTrackingView';
+import { MonthlyTrackerView } from './components/MonthlyTrackerView';
 import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
 
 const STORAGE_KEY = 'smartflow_invoices';
@@ -265,6 +266,20 @@ const App: React.FC = () => {
             invoices={invoices}
             onBack={() => setView('dashboard')}
             onSave={handleSaveFinancials}
+          />
+        )}
+
+        {view === 'monthly' && (
+          <MonthlyTrackerView
+            liabilities={financialData.liabilities}
+            payments={financialData.payments}
+            receipts={financialData.receipts}
+            currency={financialData.currency}
+            onBack={() => setView('financials')}
+            onAddPayment={() => { /* wired in commit 9 */ }}
+            onLogPayment={() => { /* wired in commit 9 */ }}
+            onUploadReceipt={() => { /* wired in commit 9 */ }}
+            onViewReceipt={() => { /* wired in commit 10 */ }}
           />
         )}
 
