@@ -297,6 +297,7 @@ const App: React.FC = () => {
             onViewHistory={() => setView('list')}
             onCreateNew={handleCreateNew}
             onFinancials={() => setView('financials')}
+            onMonthly={() => setView('monthly')}
           />
         )}
 
@@ -343,6 +344,7 @@ const App: React.FC = () => {
             invoices={invoices}
             onBack={() => setView('dashboard')}
             onSave={handleSaveFinancials}
+            onMonthly={() => setView('monthly')}
           />
         )}
 

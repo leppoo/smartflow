@@ -9,9 +9,10 @@ interface Props {
   onViewHistory: () => void;
   onCreateNew: (clientName?: string) => void;
   onFinancials: () => void;
+  onMonthly: () => void;
 }
 
-export const Dashboard: React.FC<Props> = ({ invoices, financialData, onViewHistory, onCreateNew, onFinancials }) => {
+export const Dashboard: React.FC<Props> = ({ invoices, financialData, onViewHistory, onCreateNew, onFinancials, onMonthly }) => {
   // Extract unique clients and some basic stats
   const uniqueClientsMap = new Map<string, { name: string, lastDate: string, count: number }>();
   
@@ -119,6 +120,19 @@ export const Dashboard: React.FC<Props> = ({ invoices, financialData, onViewHist
           <div>
             <h3 className="text-xl font-bold text-primary-900">Financial Tracking</h3>
             <p className="text-primary-400 text-sm">Monitor your financial health</p>
+          </div>
+        </button>
+
+        <button
+          onClick={onMonthly}
+          className="group bg-white p-8 rounded-3xl border border-primary-100 shadow-sm hover:shadow-xl hover:border-primary-200 transition-all text-left flex items-center gap-6"
+        >
+          <div className="w-16 h-16 bg-primary-100 rounded-2xl flex items-center justify-center text-primary-600 group-hover:bg-primary-600 group-hover:text-white transition-all duration-300">
+            <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          </div>
+          <div>
+            <h3 className="text-xl font-bold text-primary-900">Monthly Tracker</h3>
+            <p className="text-primary-400 text-sm">Loan payments, receipts and the year at a glance</p>
           </div>
         </button>
       </section>
