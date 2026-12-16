@@ -14,6 +14,7 @@ import { MonthlyTrackerView } from './components/MonthlyTrackerView';
 import { ReceiptsView } from './components/ReceiptsView';
 import { BackupModal } from './components/BackupModal';
 import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
+import { readMeta, writeMeta } from './utils/meta';
 
 // Lazy so react-pdf + pdfjs don't land in the main bundle until a user opens
 // a receipt for the first time.
@@ -115,6 +116,13 @@ const App: React.FC = () => {
 
   const [viewerReceiptId, setViewerReceiptId] = useState<string | null>(null);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<number | null>(() => readMeta().lastBackupAt);
+
+  const handleExported = () => {
+    const now = Date.now();
+    writeMeta({ lastBackupAt: now });
+    setLastBackupAt(now);
+  };
   const viewerReceipt = viewerReceiptId
     ? financialData.receipts.find(r => r.id === viewerReceiptId) ?? null
     : null;
@@ -257,6 +265,7 @@ const App: React.FC = () => {
         onNavigate={setView}
         userName={profile.name}
         onOpenBackup={() => setBackupOpen(true)}
+        lastBackupAt={lastBackupAt}
       />
 
       <div className="md:pl-60 min-h-screen flex flex-col">
@@ -393,6 +402,7 @@ const App: React.FC = () => {
       <BackupModal
         open={backupOpen}
         onClose={() => setBackupOpen(false)}
+        onExported={handleExported}
         onImported={() => { /* BackupModal triggers a page reload for us */ }}
       />
     </div>

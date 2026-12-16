@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View } from '../types';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { WallpaperPicker } from './WallpaperPicker';
+import { BackupNudge, backupNudge, relativeTimeSince } from '../utils/meta';
 
 interface NavItem {
   key: string;
@@ -18,6 +19,7 @@ interface Props {
   onNavigate: (view: View) => void;
   userName?: string;
   onOpenBackup?: () => void;
+  lastBackupAt?: number | null;
 }
 
 const Logo: React.FC<{ onClick?: () => void }> = ({ onClick }) => (
@@ -72,7 +74,7 @@ const firstName = (name: string) => {
   return parts[0] || '';
 };
 
-export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, onOpenBackup }) => {
+export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, onOpenBackup, lastBackupAt }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleNav = (target: View) => {
@@ -158,13 +160,10 @@ export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, on
 
         <div className="border-t border-primary-100 p-4 flex-shrink-0 space-y-3">
           {onOpenBackup && (
-            <button
-              onClick={onOpenBackup}
-              className="w-full px-3 py-2 rounded-xl border border-primary-200 bg-white text-primary-700 text-xs font-bold hover:bg-primary-50 min-h-11 flex items-center justify-center gap-2"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" /></svg>
-              Backup &amp; restore
-            </button>
+            <BackupBlock
+              lastBackupAt={lastBackupAt ?? null}
+              onOpenBackup={onOpenBackup}
+            />
           )}
           <div className="flex items-center gap-2">
             <WallpaperPicker />
@@ -178,5 +177,42 @@ export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, on
         </div>
       </aside>
     </>
+  );
+};
+
+const NUDGE_COPY: Record<BackupNudge, { line: (rel: string) => string; tone: 'muted' | 'amber' }> = {
+  never:   { line: ()  => 'No backup yet · export one soon',                 tone: 'amber' },
+  fresh:   { line: rel => `Last backup: ${rel}`,                             tone: 'muted' },
+  soon:    { line: rel => `Last backup: ${rel} · consider a fresh one`,      tone: 'amber' },
+  overdue: { line: rel => `Last backup: ${rel} · please export soon`,        tone: 'amber' },
+};
+
+const BackupBlock: React.FC<{
+  lastBackupAt: number | null;
+  onOpenBackup: () => void;
+}> = ({ lastBackupAt, onOpenBackup }) => {
+  const nudge = backupNudge(lastBackupAt);
+  const rel = lastBackupAt ? relativeTimeSince(lastBackupAt) : '';
+  const { line, tone } = NUDGE_COPY[nudge];
+  const lineText = line(rel);
+  const isUrgent = tone === 'amber';
+  return (
+    <div className="space-y-2">
+      <p
+        className={`text-[11px] leading-snug ${isUrgent ? 'text-amber-700 font-bold' : 'text-primary-400 font-medium'}`}
+        aria-live="polite"
+      >
+        {lineText}
+      </p>
+      <button
+        onClick={onOpenBackup}
+        className={`w-full px-3 py-2 rounded-xl text-xs font-bold min-h-11 flex items-center justify-center gap-2 transition-colors ${isUrgent
+          ? 'bg-amber-500 text-white hover:bg-amber-600'
+          : 'border border-primary-200 bg-white text-primary-700 hover:bg-primary-50'}`}
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" /></svg>
+        Backup &amp; restore
+      </button>
+    </div>
   );
 };
