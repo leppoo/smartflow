@@ -9,6 +9,7 @@ import { InvoicePreview } from './components/InvoicePreview';
 import { ProfileView } from './components/ProfileView';
 import { BankManagementView } from './components/BankManagementView';
 import { FinancialTrackingView } from './components/FinancialTrackingView';
+import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
 
 const STORAGE_KEY = 'smartflow_invoices';
 const PROFILE_KEY = 'smartflow_profile';
@@ -24,14 +25,7 @@ const App: React.FC = () => {
     address: '',
     banks: []
   });
-  const [financialData, setFinancialData] = useState<FinancialData>({
-    bankBalances: [],
-    assets: [],
-    expenses: [],
-    currency: 'MYR',
-    lastUpdated: 0,
-    liabilities: [],
-  });
+  const [financialData, setFinancialData] = useState<FinancialData>(emptyFinancials);
 
   // Load from local storage
   useEffect(() => {
@@ -57,7 +51,13 @@ const App: React.FC = () => {
     const savedFinancials = localStorage.getItem(FINANCIALS_KEY);
     if (savedFinancials) {
       try {
-        setFinancialData(JSON.parse(savedFinancials));
+        const parsed = JSON.parse(savedFinancials);
+        const migrated = migrateFinancials(parsed);
+        setFinancialData(migrated);
+        const prevVersion = typeof parsed?.schemaVersion === 'number' ? parsed.schemaVersion : 0;
+        if (prevVersion !== migrated.schemaVersion) {
+          localStorage.setItem(FINANCIALS_KEY, JSON.stringify(migrated));
+        }
       } catch (e) {
         console.error("Failed to load financial data", e);
       }
@@ -80,8 +80,16 @@ const App: React.FC = () => {
   };
 
   const handleSaveFinancials = (data: FinancialData) => {
-    setFinancialData(data);
-    localStorage.setItem(FINANCIALS_KEY, JSON.stringify(data));
+    // Defensive: existing editors spread ...financialData so these fields survive,
+    // but guard against callers that build FinancialData from scratch.
+    const safe: FinancialData = {
+      ...data,
+      payments: data.payments ?? [],
+      receipts: data.receipts ?? [],
+      schemaVersion: FINANCIALS_SCHEMA_VERSION,
+    };
+    setFinancialData(safe);
+    localStorage.setItem(FINANCIALS_KEY, JSON.stringify(safe));
   };
 
   const handleSaveBanks = (newBanks: BankDetail[]) => {

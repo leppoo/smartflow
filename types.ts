@@ -72,10 +72,40 @@ export interface FinancialExpense {
 export interface FinancialLiability {
   id: string;
   name: string;
+  lender?: string;
   type: 'Loan' | 'Credit Card' | 'Payable';
   totalAmount: number;
+  // Retained for v1 data and rollback safety. Derive display values from payments.
   amountPaid: number;
+  monthlyInstalment?: number;
+  // 1-31; clamp to the month's last day at display time.
+  dueDay?: number;
+  // 'YYYY-MM'
+  startMonth?: string;
   remark?: string;
+}
+
+export interface FinancialPayment {
+  id: string;
+  liabilityId: string;
+  kind: 'regular' | 'opening';
+  // 'YYYY-MM-DD'
+  date: string;
+  // 'YYYY-MM' — the month this payment covers (may differ from `date`)
+  forMonth: string;
+  amount: number;
+  referenceNo?: string;
+  note?: string;
+  receiptId?: string;
+}
+
+export interface FinancialReceipt {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  sha256: string;
+  createdAt: number;
 }
 
 export interface FinancialData {
@@ -83,6 +113,9 @@ export interface FinancialData {
   assets: FinancialAsset[];
   expenses: FinancialExpense[];
   liabilities: FinancialLiability[];
+  payments: FinancialPayment[];
+  receipts: FinancialReceipt[];
   currency: string;
   lastUpdated: number;
+  schemaVersion: number;
 }
