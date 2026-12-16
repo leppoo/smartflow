@@ -11,7 +11,18 @@ import {
 } from '../utils/tracker';
 import { clampDueDay, formatCurrency } from '../utils/invoice';
 import { StatusChip } from './StatusChip';
+import { StatusDot } from './StatusDot';
 import { AddPaymentModal } from './AddPaymentModal';
+
+const STATIC_STATUS_LABEL: Record<MonthStatus, string> = {
+  'paid': 'Paid, receipt attached',
+  'paid-missing-receipt': 'Paid, receipt missing',
+  'overdue': 'Overdue, nothing logged',
+  'upcoming': 'Upcoming',
+  'not-applicable': 'No instalment due',
+};
+
+const MONTH_HEADERS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 interface Props {
   liabilities: FinancialLiability[];
@@ -428,6 +439,14 @@ export const MonthlyTrackerView: React.FC<Props> = ({
         )}
       </section>
 
+      <YearView
+        liabilities={liabilities}
+        payments={payments}
+        selectedMonth={month}
+        today={today}
+        onPickMonth={setMonth}
+      />
+
       <AddPaymentModal
         open={modal.open}
         onClose={closeModal}
@@ -441,6 +460,119 @@ export const MonthlyTrackerView: React.FC<Props> = ({
     </div>
   );
 };
+
+// --- Year view --------------------------------------------------------------
+
+const YearView: React.FC<{
+  liabilities: FinancialLiability[];
+  payments: FinancialPayment[];
+  selectedMonth: string;
+  today: string;
+  onPickMonth: (ym: string) => void;
+}> = ({ liabilities, payments, selectedMonth, today, onPickMonth }) => {
+  const year = selectedMonth.slice(0, 4);
+  const trackable = useMemo(() => liabilities.filter(isTrackable), [liabilities]);
+
+  // Precompute status per (liability, monthIndex 0-11).
+  const grid = useMemo(() => {
+    return trackable.map(l => {
+      const months = MONTH_HEADERS.map((_, i) => {
+        const ym = `${year}-${String(i + 1).padStart(2, '0')}`;
+        const status = computeMonthStatus({ liability: l, payments, month: ym, today });
+        return { ym, status };
+      });
+      return { liability: l, months };
+    });
+  }, [trackable, payments, year, today]);
+
+  // Totals across the year (for the "N receipts missing · N unpaid months" subhead).
+  const missingCount = grid.reduce((n, row) => n + row.months.filter(m => m.status === 'paid-missing-receipt').length, 0);
+  const unpaidMonths = grid.reduce((n, row) => n + row.months.filter(m => m.status === 'overdue').length, 0);
+
+  const currentMonthIdx = today.slice(0, 4) === year ? Number(today.slice(5, 7)) - 1 : -1;
+  const selectedMonthIdx = selectedMonth.slice(0, 4) === year ? Number(selectedMonth.slice(5, 7)) - 1 : -1;
+
+  if (trackable.length === 0) return null;
+
+  return (
+    <section className="bg-white rounded-3xl shadow-xl border border-primary-100 overflow-hidden">
+      <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-primary-100">
+        <div>
+          <h2 className="text-lg font-bold text-primary-900">Year view · {year}</h2>
+          <p className="text-primary-400 text-xs mt-1">Pick a month to jump to it. Gaps show up as warning marks.</p>
+        </div>
+        <p className="text-xs font-bold text-primary-500 tabular-nums">
+          {missingCount} receipt{missingCount !== 1 ? 's' : ''} missing · {unpaidMonths} unpaid month{unpaidMonths !== 1 ? 's' : ''}
+        </p>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead>
+            <tr className="text-[10px] font-bold text-primary-400 uppercase tracking-wider border-b border-primary-100 bg-primary-50/60">
+              <th className="text-left p-3 sticky left-0 bg-primary-50/95 z-10 w-48">Loan</th>
+              {MONTH_HEADERS.map((m, i) => (
+                <th
+                  key={m}
+                  className={`p-2 text-center ${i === selectedMonthIdx ? 'bg-primary-100 text-primary-700' : ''}`}
+                >
+                  <button
+                    onClick={() => onPickMonth(`${year}-${String(i + 1).padStart(2, '0')}`)}
+                    aria-label={`Jump to ${m} ${year}`}
+                    className="min-h-11 min-w-11 rounded-lg hover:bg-primary-100 px-2"
+                  >
+                    {m.toUpperCase()}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-primary-100">
+            {grid.map(row => (
+              <tr key={row.liability.id} className="hover:bg-primary-50/30">
+                <td className="p-3 sticky left-0 bg-white z-10">
+                  <div className="font-bold text-primary-900 whitespace-nowrap">{row.liability.name || 'Unnamed'}</div>
+                  {row.liability.lender && (
+                    <div className="text-xs text-primary-400 whitespace-nowrap">{row.liability.lender}</div>
+                  )}
+                </td>
+                {row.months.map((cell, i) => (
+                  <td
+                    key={cell.ym}
+                    className={`p-1 text-center ${i === selectedMonthIdx ? 'bg-primary-100/50' : ''}`}
+                  >
+                    <StatusDot
+                      status={cell.status}
+                      label={`${row.liability.name || 'Unnamed'} — ${MONTH_HEADERS[i]} ${year} — ${STATIC_STATUS_LABEL[cell.status]}`}
+                      onClick={() => onPickMonth(cell.ym)}
+                      highlighted={i === currentMonthIdx}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Legend */}
+      <div className="p-6 border-t border-primary-100 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs font-medium text-primary-600">
+        <LegendItem status="paid"                 label="Paid, receipt attached" />
+        <LegendItem status="paid-missing-receipt" label="Paid, receipt missing" />
+        <LegendItem status="overdue"              label="Overdue, nothing logged" />
+        <LegendItem status="upcoming"             label="Upcoming" />
+        <LegendItem status="not-applicable"       label="No instalment due" />
+      </div>
+    </section>
+  );
+};
+
+const LegendItem: React.FC<{ status: MonthStatus; label: string }> = ({ status, label }) => (
+  <span className="inline-flex items-center gap-2">
+    <StatusDot status={status} label={label} />
+    <span>{label}</span>
+  </span>
+);
 
 function mimeTag(mime: string): string {
   if (mime === 'application/pdf') return 'PDF';

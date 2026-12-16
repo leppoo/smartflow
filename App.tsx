@@ -11,6 +11,7 @@ import { ProfileView } from './components/ProfileView';
 import { BankManagementView } from './components/BankManagementView';
 import { FinancialTrackingView } from './components/FinancialTrackingView';
 import { MonthlyTrackerView } from './components/MonthlyTrackerView';
+import { ReceiptsView } from './components/ReceiptsView';
 import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
 
 // Lazy so react-pdf + pdfjs don't land in the main bundle until a user opens
@@ -321,6 +322,17 @@ const App: React.FC = () => {
             currency={financialData.currency}
             onBack={() => setView('financials')}
             onSavePayment={handleSavePayment}
+            onViewReceipt={setViewerReceiptId}
+          />
+        )}
+
+        {view === 'receipts' && (
+          <ReceiptsView
+            liabilities={financialData.liabilities}
+            payments={financialData.payments}
+            receipts={financialData.receipts}
+            currency={financialData.currency}
+            onBack={() => setView('dashboard')}
             onViewReceipt={setViewerReceiptId}
           />
         )}
