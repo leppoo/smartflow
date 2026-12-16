@@ -3,7 +3,9 @@ import {
   deleteReceipt as idbDeleteReceipt,
   deleteThumbnail as idbDeleteThumbnail,
   putReceipt,
+  putThumbnail,
 } from './db';
+import { makeThumbnail } from './pdf';
 
 export const MAX_RECEIPT_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -72,6 +74,15 @@ export async function addReceipt(
     createdAt: Date.now(),
   };
   await putReceipt(receipt.id, file);
+  // Thumbnail is best-effort — a failure here (e.g. pdf.js worker blocked,
+  // huge PDF, OOM on mobile) must not fail the upload. The viewer / list
+  // can regenerate lazily on next render.
+  try {
+    const thumb = await makeThumbnail(file);
+    if (thumb) await putThumbnail(receipt.id, thumb);
+  } catch (e) {
+    console.warn('Failed to store thumbnail', e);
+  }
   return { receipt, duplicate: false };
 }
 
