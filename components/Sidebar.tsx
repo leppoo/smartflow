@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View } from '../types';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { WallpaperPicker } from './WallpaperPicker';
 import { BackupNudge, backupNudge, relativeTimeSince } from '../utils/meta';
+import { estimateStorage, StorageEstimate } from '../utils/storage';
+import { isIOSLike } from '../utils/platform';
 
 interface NavItem {
   key: string;
@@ -20,6 +22,8 @@ interface Props {
   userName?: string;
   onOpenBackup?: () => void;
   lastBackupAt?: number | null;
+  // Bumped by App.tsx whenever receipts change so the quota line re-polls.
+  storageDirtyToken?: number;
 }
 
 const Logo: React.FC<{ onClick?: () => void }> = ({ onClick }) => (
@@ -74,7 +78,7 @@ const firstName = (name: string) => {
   return parts[0] || '';
 };
 
-export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, onOpenBackup, lastBackupAt }) => {
+export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, onOpenBackup, lastBackupAt, storageDirtyToken }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleNav = (target: View) => {
@@ -160,10 +164,13 @@ export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, on
 
         <div className="border-t border-primary-100 p-4 flex-shrink-0 space-y-3">
           {onOpenBackup && (
-            <BackupBlock
-              lastBackupAt={lastBackupAt ?? null}
-              onOpenBackup={onOpenBackup}
-            />
+            <>
+              <StorageLine dirtyToken={storageDirtyToken} />
+              <BackupBlock
+                lastBackupAt={lastBackupAt ?? null}
+                onOpenBackup={onOpenBackup}
+              />
+            </>
           )}
           <div className="flex items-center gap-2">
             <WallpaperPicker />
@@ -177,6 +184,49 @@ export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, on
         </div>
       </aside>
     </>
+  );
+};
+
+const StorageLine: React.FC<{ dirtyToken?: number }> = ({ dirtyToken }) => {
+  const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
+  const [showIOSHint, setShowIOSHint] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    estimateStorage().then(e => { if (!cancelled) setEstimate(e); });
+    setShowIOSHint(isIOSLike());
+    return () => { cancelled = true; };
+  }, [dirtyToken]);
+
+  if (!estimate && !showIOSHint) return null;
+
+  // Soft at 80%, hard at 95% — colour bumps up but copy stays matter-of-fact
+  // so the line reads as info, not an alert.
+  const percent = estimate?.percent ?? 0;
+  const over80 = percent >= 80;
+  const over95 = percent >= 95;
+  const barColour = over95 ? 'bg-red-500' : over80 ? 'bg-amber-500' : 'bg-primary-500';
+  const textColour = over95 ? 'text-red-700 font-bold' : over80 ? 'text-amber-700 font-bold' : 'text-primary-400 font-medium';
+
+  return (
+    <div className="space-y-2">
+      {estimate && (
+        <>
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-primary-400 font-medium">Browser storage</span>
+            <span className={`tabular-nums ${textColour}`}>{percent}% used</span>
+          </div>
+          <div className="w-full bg-primary-100 rounded-full h-1" aria-hidden="true">
+            <div className={`${barColour} h-1 rounded-full transition-all`} style={{ width: `${Math.min(100, percent)}%` }} />
+          </div>
+        </>
+      )}
+      {showIOSHint && (
+        <p className="text-[11px] leading-snug text-primary-500">
+          iPhone Safari can clear site data after about a week unused — keep a recent backup.
+        </p>
+      )}
+    </div>
   );
 };
 

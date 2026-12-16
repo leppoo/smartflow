@@ -13,8 +13,10 @@ import { FinancialTrackingView } from './components/FinancialTrackingView';
 import { MonthlyTrackerView } from './components/MonthlyTrackerView';
 import { ReceiptsView } from './components/ReceiptsView';
 import { BackupModal } from './components/BackupModal';
+import { FirstUploadNudge } from './components/FirstUploadNudge';
 import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
 import { readMeta, writeMeta } from './utils/meta';
+import { requestPersist, isPersisted } from './utils/storage';
 
 // Lazy so react-pdf + pdfjs don't land in the main bundle until a user opens
 // a receipt for the first time.
@@ -112,11 +114,27 @@ const App: React.FC = () => {
       localStorage.setItem(FINANCIALS_KEY, JSON.stringify(next));
       return next;
     });
+    if (newReceipt) {
+      setStorageDirty(t => t + 1);
+      // User-gesture-triggered. Only ask for persistence once per session,
+      // and only when we don't already have it. Browsers may deny it
+      // anyway (iOS Safari almost always does) — that's fine, the
+      // nudge dialog still recommends keeping a backup.
+      isPersisted().then(ok => { if (!ok) requestPersist().catch(() => undefined); });
+
+      const meta = readMeta();
+      if (!meta.firstUploadNudgeShown) {
+        writeMeta({ firstUploadNudgeShown: true });
+        setShowFirstUploadNudge(true);
+      }
+    }
   };
 
   const [viewerReceiptId, setViewerReceiptId] = useState<string | null>(null);
   const [backupOpen, setBackupOpen] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(() => readMeta().lastBackupAt);
+  const [storageDirty, setStorageDirty] = useState(0);
+  const [showFirstUploadNudge, setShowFirstUploadNudge] = useState(false);
 
   const handleExported = () => {
     const now = Date.now();
@@ -146,6 +164,7 @@ const App: React.FC = () => {
         .catch(e => console.warn('Failed to delete receipt blob', e));
       return next;
     });
+    setStorageDirty(t => t + 1);
   };
 
   const handleSaveBanks = (newBanks: BankDetail[]) => {
@@ -266,6 +285,7 @@ const App: React.FC = () => {
         userName={profile.name}
         onOpenBackup={() => setBackupOpen(true)}
         lastBackupAt={lastBackupAt}
+        storageDirtyToken={storageDirty}
       />
 
       <div className="md:pl-60 min-h-screen flex flex-col">
@@ -404,6 +424,12 @@ const App: React.FC = () => {
         onClose={() => setBackupOpen(false)}
         onExported={handleExported}
         onImported={() => { /* BackupModal triggers a page reload for us */ }}
+      />
+
+      <FirstUploadNudge
+        open={showFirstUploadNudge}
+        onClose={() => setShowFirstUploadNudge(false)}
+        onOpenBackup={() => setBackupOpen(true)}
       />
     </div>
   );
