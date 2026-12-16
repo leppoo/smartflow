@@ -71,9 +71,20 @@ export function createNewLiability(): FinancialLiability {
   return {
     id: crypto.randomUUID(),
     name: '',
+    lender: '',
     type: 'Loan',
     totalAmount: 0,
     amountPaid: 0,
     remark: '',
   };
+}
+
+// Clamp a day-of-month to the last valid day for the given 'YYYY-MM'.
+export function clampDueDay(dueDay: number, forMonth: string): number {
+  const [yStr, mStr] = forMonth.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  if (!year || !month) return dueDay;
+  const lastDay = new Date(year, month, 0).getDate();
+  return Math.max(1, Math.min(dueDay, lastDay));
 }

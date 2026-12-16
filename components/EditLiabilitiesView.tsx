@@ -24,7 +24,7 @@ export const EditLiabilitiesView: React.FC<Props> = ({ financialData, onSave, on
     setEditingId(newEntry.id);
   };
 
-  const updateEntry = (id: string, field: keyof FinancialLiability, value: string | number) => {
+  const updateEntry = (id: string, field: keyof FinancialLiability, value: string | number | undefined) => {
     setLiabilities(prev => prev.map(l => l.id === id ? { ...l, [field]: value } : l));
   };
 
@@ -152,6 +152,15 @@ export const EditLiabilitiesView: React.FC<Props> = ({ financialData, onSave, on
               />
             </div>
             <div className="space-y-1">
+              <label className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">Lender</label>
+              <input
+                value={editingEntry.lender || ''}
+                onChange={(e) => updateEntry(editingEntry.id, 'lender', e.target.value)}
+                placeholder="e.g. Maybank"
+                className="w-full rounded-xl border border-primary-200 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+              />
+            </div>
+            <div className="space-y-1">
               <label className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">Type</label>
               <select
                 value={editingEntry.type}
@@ -184,6 +193,68 @@ export const EditLiabilitiesView: React.FC<Props> = ({ financialData, onSave, on
             <div className="bg-primary-50 rounded-xl p-3">
               <p className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">Remaining</p>
               <p className="text-lg font-bold text-primary-600">${remaining.toFixed(2)}</p>
+            </div>
+
+            <div className="pt-2 border-t border-primary-100 space-y-4">
+              <p className="text-[10px] font-bold text-primary-400 uppercase tracking-wider">Monthly commitment</p>
+
+              {editingEntry.type !== 'Credit Card' && (
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">
+                    Monthly Instalment
+                    {editingEntry.type === 'Loan' && <span className="text-red-500 ml-1">*</span>}
+                  </label>
+                  <input
+                    type="number"
+                    value={editingEntry.monthlyInstalment || ''}
+                    onChange={(e) => updateEntry(editingEntry.id, 'monthlyInstalment', parseFloat(e.target.value) || 0)}
+                    placeholder="0.00"
+                    className="w-full rounded-xl border border-primary-200 p-3 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  />
+                  {editingEntry.type === 'Payable' && (
+                    <p className="text-[10px] text-primary-400">Leave blank for one-off payables — they stay out of the year strip.</p>
+                  )}
+                </div>
+              )}
+
+              {editingEntry.type === 'Credit Card' && (
+                <div className="bg-primary-50 rounded-xl p-3">
+                  <p className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">Monthly Instalment</p>
+                  <p className="text-sm font-bold text-primary-600">Variable</p>
+                  <p className="text-[10px] text-primary-400 mt-1">Any payment logged for the month counts as paid.</p>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">
+                  Due Day
+                  {(editingEntry.type === 'Loan' || editingEntry.type === 'Credit Card') && <span className="text-red-500 ml-1">*</span>}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={editingEntry.dueDay || ''}
+                  onChange={(e) => {
+                    const n = parseInt(e.target.value, 10);
+                    updateEntry(editingEntry.id, 'dueDay', Number.isFinite(n) ? Math.max(1, Math.min(31, n)) : 0);
+                  }}
+                  placeholder="e.g. 5"
+                  className="w-full rounded-xl border border-primary-200 p-3 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+                <p className="text-[10px] text-primary-400">Day of the month, 1-31. Clamped to the last day in shorter months.</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">Start Month</label>
+                <input
+                  type="month"
+                  value={editingEntry.startMonth || ''}
+                  onChange={(e) => updateEntry(editingEntry.id, 'startMonth', e.target.value)}
+                  className="w-full rounded-xl border border-primary-200 p-3 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-primary-500"
+                />
+                <p className="text-[10px] text-primary-400">Earlier months show as "Not applicable" in the tracker.</p>
+              </div>
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-primary-300 uppercase tracking-wider">Remark</label>
