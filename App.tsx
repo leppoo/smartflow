@@ -1,6 +1,7 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { Invoice, View, UserProfile, BankDetail, FinancialData, FinancialPayment, FinancialReceipt } from './types';
+import { deleteReceiptIfOrphaned } from './utils/receipts';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { InvoiceList } from './components/InvoiceList';
@@ -11,6 +12,10 @@ import { BankManagementView } from './components/BankManagementView';
 import { FinancialTrackingView } from './components/FinancialTrackingView';
 import { MonthlyTrackerView } from './components/MonthlyTrackerView';
 import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
+
+// Lazy so react-pdf + pdfjs don't land in the main bundle until a user opens
+// a receipt for the first time.
+const ReceiptViewer = lazy(() => import('./components/ReceiptViewer'));
 
 const STORAGE_KEY = 'smartflow_invoices';
 const PROFILE_KEY = 'smartflow_profile';
@@ -102,6 +107,32 @@ const App: React.FC = () => {
         lastUpdated: Date.now(),
       };
       localStorage.setItem(FINANCIALS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const [viewerReceiptId, setViewerReceiptId] = useState<string | null>(null);
+  const viewerReceipt = viewerReceiptId
+    ? financialData.receipts.find(r => r.id === viewerReceiptId) ?? null
+    : null;
+
+  const handleDeleteReceipt = (receiptId: string) => {
+    setFinancialData(prev => {
+      const updatedPayments = prev.payments.map(p =>
+        p.receiptId === receiptId ? { ...p, receiptId: undefined } : p
+      );
+      const updatedReceipts = prev.receipts.filter(r => r.id !== receiptId);
+      const next: FinancialData = {
+        ...prev,
+        payments: updatedPayments,
+        receipts: updatedReceipts,
+        lastUpdated: Date.now(),
+      };
+      localStorage.setItem(FINANCIALS_KEY, JSON.stringify(next));
+      // Now that metadata is gone, no payment still references it — safe to
+      // drop the blob + thumbnail. Best-effort; UI already updated.
+      deleteReceiptIfOrphaned(receiptId, updatedPayments, updatedReceipts)
+        .catch(e => console.warn('Failed to delete receipt blob', e));
       return next;
     });
   };
@@ -290,7 +321,7 @@ const App: React.FC = () => {
             currency={financialData.currency}
             onBack={() => setView('financials')}
             onSavePayment={handleSavePayment}
-            onViewReceipt={() => { /* wired in commit 10 */ }}
+            onViewReceipt={setViewerReceiptId}
           />
         )}
 
@@ -333,6 +364,16 @@ const App: React.FC = () => {
         &copy; {new Date().getFullYear()} SmartFlow Invoice. Professional Billing.
       </footer>
       </div>
+
+      <Suspense fallback={null}>
+        <ReceiptViewer
+          open={!!viewerReceipt}
+          onClose={() => setViewerReceiptId(null)}
+          receipt={viewerReceipt}
+          payments={financialData.payments}
+          onDelete={handleDeleteReceipt}
+        />
+      </Suspense>
     </div>
   );
 };
