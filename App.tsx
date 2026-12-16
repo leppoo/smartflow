@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Invoice, View, UserProfile, BankDetail, FinancialData } from './types';
-import { Navbar } from './components/Navbar';
+import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { InvoiceList } from './components/InvoiceList';
 import { InvoiceForm } from './components/InvoiceForm';
@@ -203,13 +203,14 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <Navbar 
-        onHome={() => setView('dashboard')} 
-        onProfile={() => setView('profile')} 
+    <div className="min-h-screen">
+      <Sidebar
+        currentView={view}
+        onNavigate={setView}
         userName={profile.name}
       />
-      
+
+      <div className="md:pl-60 min-h-screen flex flex-col">
       <main className="flex-grow container mx-auto px-4 py-8 max-w-6xl">
         {view === 'dashboard' && (
           <Dashboard
@@ -305,6 +306,7 @@ const App: React.FC = () => {
       <footer className="py-8 text-center text-primary-400 text-sm no-print">
         &copy; {new Date().getFullYear()} SmartFlow Invoice. Professional Billing.
       </footer>
+      </div>
     </div>
   );
 };

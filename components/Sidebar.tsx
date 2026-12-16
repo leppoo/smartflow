@@ -1,0 +1,162 @@
+import React, { useState } from 'react';
+import { View } from '../types';
+import { ThemeSwitcher } from './ThemeSwitcher';
+import { WallpaperPicker } from './WallpaperPicker';
+
+interface NavItem {
+  key: string;
+  label: string;
+  // Views that should mark this item as active (groups the invoice sub-flow).
+  matches: View[];
+  // Where clicking the item navigates.
+  target: View;
+  icon: React.ReactNode;
+}
+
+interface Props {
+  currentView: View;
+  onNavigate: (view: View) => void;
+  userName?: string;
+}
+
+const Logo: React.FC<{ onClick?: () => void }> = ({ onClick }) => (
+  <button
+    onClick={onClick}
+    className="flex items-center gap-2 font-bold text-base text-primary-700 group min-h-11"
+    aria-label="SmartFlow home"
+  >
+    <span className="bg-primary-100 p-2 rounded-lg group-hover:bg-primary-200 transition-colors">
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h8m-8 6h16" />
+      </svg>
+    </span>
+    <span>SmartFlow</span>
+  </button>
+);
+
+const DashboardIcon = () => (
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+);
+const InvoicesIcon = () => (
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+);
+const BanksIcon = () => (
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
+);
+const FinancialsIcon = () => (
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+);
+const ProfileIcon = () => (
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+);
+
+const NAV_ITEMS: NavItem[] = [
+  { key: 'dashboard', label: 'Dashboard', matches: ['dashboard'], target: 'dashboard', icon: <DashboardIcon /> },
+  { key: 'invoices', label: 'Invoices', matches: ['list', 'create', 'edit', 'view'], target: 'list', icon: <InvoicesIcon /> },
+  { key: 'banks', label: 'Bank balances', matches: ['banks'], target: 'banks', icon: <BanksIcon /> },
+  { key: 'financials', label: 'Financials', matches: ['financials'], target: 'financials', icon: <FinancialsIcon /> },
+  { key: 'profile', label: 'Profile', matches: ['profile'], target: 'profile', icon: <ProfileIcon /> },
+];
+
+const firstName = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  return parts[0] || '';
+};
+
+export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName }) => {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleNav = (target: View) => {
+    onNavigate(target);
+    setMobileOpen(false);
+  };
+
+  const displayName = userName ? firstName(userName) : '';
+
+  return (
+    <>
+      {/* Mobile top bar — visible below md */}
+      <div className="md:hidden sticky top-0 z-30 bg-white border-b border-primary-100 h-14 flex items-center justify-between px-3 no-print">
+        <button
+          onClick={() => setMobileOpen(true)}
+          className="p-2 rounded-lg hover:bg-primary-50 min-h-11 min-w-11 flex items-center justify-center"
+          aria-label="Open navigation"
+        >
+          <svg className="w-6 h-6 text-primary-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <Logo onClick={() => handleNav('dashboard')} />
+        <button
+          onClick={() => handleNav('profile')}
+          aria-label="Open profile"
+          className="h-10 w-10 rounded-full bg-primary-50 flex items-center justify-center text-primary-500 border border-primary-200 hover:text-primary-700"
+        >
+          <ProfileIcon />
+        </button>
+      </div>
+
+      {/* Mobile backdrop */}
+      {mobileOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-black/40 no-print"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`no-print bg-white border-r border-primary-100 flex flex-col
+          fixed top-0 bottom-0 left-0 z-50 w-64
+          transform transition-transform duration-200 ease-out
+          ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
+          md:w-60 md:translate-x-0`}
+        aria-label="Primary navigation"
+      >
+        <div className="h-16 px-5 flex items-center justify-between border-b border-primary-100 flex-shrink-0">
+          <Logo onClick={() => handleNav('dashboard')} />
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="md:hidden p-2 rounded-lg hover:bg-primary-50 min-h-11 min-w-11 flex items-center justify-center"
+            aria-label="Close navigation"
+          >
+            <svg className="w-5 h-5 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {NAV_ITEMS.map(item => {
+            const active = item.matches.includes(currentView);
+            return (
+              <button
+                key={item.key}
+                onClick={() => handleNav(item.target)}
+                aria-current={active ? 'page' : undefined}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-left transition-colors min-h-11
+                  ${active
+                    ? 'bg-primary-100 text-primary-700'
+                    : 'text-primary-500 hover:bg-primary-50 hover:text-primary-700'}`}
+              >
+                <span className="flex-shrink-0">{item.icon}</span>
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-primary-100 p-4 flex items-center gap-2 flex-shrink-0">
+          <WallpaperPicker />
+          <ThemeSwitcher />
+          {displayName && (
+            <span className="text-xs font-bold text-primary-400 truncate ml-auto" title={userName}>
+              {displayName}
+            </span>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+};
