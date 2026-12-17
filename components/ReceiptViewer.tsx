@@ -31,6 +31,11 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
   const [zoom, setZoom] = useState<number>(1);
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
 
+  // Depend on receipt?.id (primitive), NOT the receipt object — the parent
+  // computes viewerReceipt via .find() on every render, so the object
+  // identity changes even when the id is stable. Depending on the object
+  // caused an infinite effect-run → setState → re-render loop, which the
+  // user saw as the PDF flickering on and off.
   useEffect(() => {
     if (!open || !receipt) {
       setBlob(null);
@@ -60,7 +65,8 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
     return () => {
       cancelled = true;
     };
-  }, [open, receipt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, receipt?.id]);
 
   // Revoke the object URL when it changes or the modal closes.
   useEffect(() => {
@@ -72,7 +78,10 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
   const referencingCount = useMemo(() => {
     if (!receipt) return 0;
     return payments.filter(p => p.receiptId === receipt.id).length;
-  }, [receipt, payments]);
+    // Same reasoning as the loader effect: receipt is a fresh object each
+    // render, so compare by id to avoid recomputing on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receipt?.id, payments]);
 
   const handleDownload = () => {
     if (!blobUrl || !receipt) return;
