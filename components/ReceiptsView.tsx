@@ -239,7 +239,60 @@ export const ReceiptsView: React.FC<Props> = ({
   );
 };
 
-// --- Gallery ----------------------------------------------------------------
+// --- Gallery (calendar) -----------------------------------------------------
+
+interface GalleryItem {
+  payment: FinancialPayment;
+  receipt: FinancialReceipt;
+  liability: FinancialLiability | undefined;
+}
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const currentMonth = () => new Date().toISOString().substring(0, 7);
+
+function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function toIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+interface CalendarCell {
+  iso: string;
+  day: number;
+  inMonth: boolean;
+  isToday: boolean;
+}
+
+// 6-week grid covering the target month, Monday-start, with leading / trailing
+// days from adjacent months shown muted so weeks always span 7 real dates.
+function buildCalendarGrid(ym: string, todayIso: string): CalendarCell[][] {
+  const [y, m] = ym.split('-').map(Number);
+  const firstOfMonth = new Date(y, m - 1, 1);
+  // getDay(): 0=Sun..6=Sat. Shift so Monday=0..Sunday=6.
+  const firstWeekday = (firstOfMonth.getDay() + 6) % 7;
+  const gridStart = new Date(y, m - 1, 1 - firstWeekday);
+
+  const cells: CalendarCell[] = [];
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(gridStart);
+    d.setDate(gridStart.getDate() + i);
+    const iso = toIso(d);
+    cells.push({
+      iso,
+      day: d.getDate(),
+      inMonth: d.getMonth() === m - 1,
+      isToday: iso === todayIso,
+    });
+  }
+  const weeks: CalendarCell[][] = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
 
 const Gallery: React.FC<{
   payments: FinancialPayment[];
@@ -250,10 +303,15 @@ const Gallery: React.FC<{
   liabilityFilter: string;
   onViewReceipt: (receiptId: string) => void;
 }> = ({ payments, liabilityById, receiptById, currency, liabilityFilter, onViewReceipt }) => {
-  // Only payments that actually have a receipt attached land in the gallery.
-  const items = useMemo(() => {
+  const [month, setMonth] = useState<string>(currentMonth);
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const todayIso = toIso(new Date());
+
+  // Opening payments carry a synthetic date and aren't real upload events,
+  // so they're excluded from the calendar.
+  const items: GalleryItem[] = useMemo(() => {
     return payments
-      .filter(p => p.receiptId && receiptById.has(p.receiptId))
+      .filter(p => p.kind === 'regular' && p.receiptId && receiptById.has(p.receiptId))
       .filter(p => !liabilityFilter || p.liabilityId === liabilityFilter)
       .map(p => ({
         payment: p,
@@ -262,66 +320,219 @@ const Gallery: React.FC<{
       }));
   }, [payments, receiptById, liabilityById, liabilityFilter]);
 
-  // Group by forMonth, newest month first.
-  const grouped = useMemo(() => {
-    const map = new Map<string, typeof items>();
+  // Plot by payment.date (date paid) rather than forMonth — the calendar
+  // shows "when the receipt was captured", not "which bill it was for".
+  const itemsByDate = useMemo(() => {
+    const map = new Map<string, GalleryItem[]>();
     for (const item of items) {
-      const arr = map.get(item.payment.forMonth) ?? [];
+      const arr = map.get(item.payment.date) ?? [];
       arr.push(item);
-      map.set(item.payment.forMonth, arr);
+      map.set(item.payment.date, arr);
     }
-    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+    return map;
   }, [items]);
 
-  if (items.length === 0) {
-    return (
-      <section className="bg-white rounded-3xl p-10 border border-primary-100 text-center">
-        <p className="text-primary-400 font-medium">No receipts yet.</p>
-        <p className="text-primary-400 text-sm">Upload one from the Monthly tracker and it'll show up here, grouped by month.</p>
-      </section>
-    );
-  }
+  const grid = useMemo(() => buildCalendarGrid(month, todayIso), [month, todayIso]);
+
+  const monthLabelText = monthLabel(month);
+  const monthItems = items.filter(item => item.payment.date.startsWith(month));
+
+  const dayDetail = openDay ? { iso: openDay, items: itemsByDate.get(openDay) ?? [] } : null;
 
   return (
-    <div className="space-y-6">
-      {grouped.map(([month, group]) => (
-        <section key={month} className="bg-white rounded-3xl p-6 border border-primary-100 space-y-4">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-bold text-primary-900">{monthLabel(month)}</h2>
-            <p className="text-xs font-bold text-primary-400">{group.length} receipt{group.length !== 1 ? 's' : ''}</p>
+    <section className="bg-white rounded-3xl border border-primary-100 overflow-hidden">
+      <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-primary-100">
+        <div>
+          <h2 className="text-lg font-bold text-primary-900">{monthLabelText}</h2>
+          <p className="text-primary-400 text-xs mt-1">
+            {monthItems.length === 0
+              ? 'No receipts captured this month.'
+              : `${monthItems.length} receipt${monthItems.length !== 1 ? 's' : ''} captured this month. Tap a day for details.`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1 bg-white rounded-xl border border-primary-200 p-1">
+            <button
+              onClick={() => setMonth(shiftMonth(month, -1))}
+              aria-label="Previous month"
+              className="p-2 rounded-lg hover:bg-primary-50 text-primary-600 min-h-11 min-w-11 flex items-center justify-center"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
+            </button>
+            <span className="px-3 font-bold text-primary-900 text-sm min-w-[8.5rem] text-center tabular-nums">{monthLabelText}</span>
+            <button
+              onClick={() => setMonth(shiftMonth(month, 1))}
+              aria-label="Next month"
+              className="p-2 rounded-lg hover:bg-primary-50 text-primary-600 min-h-11 min-w-11 flex items-center justify-center"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+            </button>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-            {group.map(({ payment, receipt, liability }) => (
-              <button
-                key={payment.id}
-                onClick={() => onViewReceipt(receipt.id)}
-                className="group text-left rounded-2xl border border-primary-100 bg-primary-50/30 hover:bg-primary-50 hover:border-primary-200 overflow-hidden transition-all"
-                title={`${receipt.fileName} · ${formatReceiptSize(receipt.size)}`}
-              >
-                <div className="aspect-[3/4] bg-white border-b border-primary-100 overflow-hidden">
-                  <ThumbnailImage
-                    receiptId={receipt.id}
-                    mimeType={receipt.mimeType}
-                    alt={receipt.fileName}
-                    className="w-full h-full"
-                  />
-                </div>
-                <div className="p-3 space-y-1">
-                  <p className="text-sm font-bold text-primary-900 truncate">{liability?.name ?? 'Unknown loan'}</p>
-                  {liability?.lender && <p className="text-xs text-primary-400 truncate">{liability.lender}</p>}
-                  <div className="flex items-center justify-between text-[10px] text-primary-500 pt-1">
-                    <span className="font-black px-1.5 py-0.5 rounded bg-red-50 text-red-700">{mimeTag(receipt.mimeType)}</span>
-                    <span className="font-bold tabular-nums">{formatCurrency(payment.amount, currency)}</span>
+          <button
+            onClick={() => setMonth(currentMonth())}
+            className="px-3 py-2 rounded-xl border border-primary-200 bg-white text-primary-700 text-xs font-bold hover:bg-primary-50 min-h-11"
+          >
+            This month
+          </button>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-6">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2">
+          {WEEKDAYS.map(d => (
+            <div key={d} className="text-[10px] font-bold text-primary-400 uppercase tracking-wider text-center">
+              {d}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+          {grid.flat().map(cell => (
+            <DayCell
+              key={cell.iso}
+              cell={cell}
+              items={itemsByDate.get(cell.iso) ?? []}
+              onViewReceipt={onViewReceipt}
+              onOpenDay={() => setOpenDay(cell.iso)}
+            />
+          ))}
+        </div>
+      </div>
+
+      {dayDetail && (
+        <Modal
+          isOpen={!!dayDetail}
+          onClose={() => setOpenDay(null)}
+          title={formatDayHeading(dayDetail.iso)}
+          subtitle={`${dayDetail.items.length} receipt${dayDetail.items.length !== 1 ? 's' : ''} captured`}
+        >
+          <div className="p-6 space-y-3">
+            {dayDetail.items.length === 0 ? (
+              <p className="text-primary-400 text-sm text-center py-6">Nothing captured on this day.</p>
+            ) : (
+              dayDetail.items.map(item => (
+                <button
+                  key={item.payment.id}
+                  onClick={() => { onViewReceipt(item.receipt.id); setOpenDay(null); }}
+                  className="flex items-center gap-3 p-3 rounded-xl border border-primary-100 hover:border-primary-300 hover:bg-primary-50/40 w-full text-left transition-colors"
+                >
+                  <div className="w-14 h-14 flex-shrink-0 rounded-lg overflow-hidden bg-primary-50 border border-primary-100">
+                    <ThumbnailImage
+                      receiptId={item.receipt.id}
+                      mimeType={item.receipt.mimeType}
+                      alt={item.receipt.fileName}
+                      className="w-full h-full"
+                    />
                   </div>
-                </div>
-              </button>
-            ))}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-primary-900 truncate">{item.liability?.name ?? 'Unknown loan'}</p>
+                    {item.liability?.lender && <p className="text-xs text-primary-400 truncate">{item.liability.lender}</p>}
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-red-50 text-red-700">{mimeTag(item.receipt.mimeType)}</span>
+                      <span className="text-xs text-primary-500 truncate">{item.receipt.fileName}</span>
+                    </div>
+                  </div>
+                  <p className="text-sm font-bold text-primary-900 whitespace-nowrap tabular-nums">{formatCurrency(item.payment.amount, currency)}</p>
+                </button>
+              ))
+            )}
           </div>
-        </section>
-      ))}
-    </div>
+        </Modal>
+      )}
+    </section>
   );
 };
+
+const DayCell: React.FC<{
+  cell: CalendarCell;
+  items: GalleryItem[];
+  onViewReceipt: (receiptId: string) => void;
+  onOpenDay: () => void;
+}> = ({ cell, items, onViewReceipt, onOpenDay }) => {
+  const MAX_DESKTOP = 3;
+  const MAX_MOBILE = 2;
+  const hasItems = items.length > 0;
+
+  const Wrapper: React.ElementType = hasItems ? 'button' : 'div';
+  const wrapperProps = hasItems
+    ? { onClick: onOpenDay, 'aria-label': `${items.length} receipt${items.length !== 1 ? 's' : ''} on this day` }
+    : {};
+
+  return (
+    <Wrapper
+      {...wrapperProps}
+      className={`relative text-left rounded-lg border transition-colors
+        min-h-[4.5rem] sm:min-h-[5.5rem] p-1.5 sm:p-2
+        ${cell.inMonth ? 'bg-white border-primary-100' : 'bg-primary-50/30 border-transparent opacity-50'}
+        ${cell.isToday ? 'ring-2 ring-primary-400 border-primary-200' : ''}
+        ${hasItems && cell.inMonth ? 'hover:border-primary-300 hover:bg-primary-50/50' : ''}`}
+    >
+      <div className="flex items-start justify-between">
+        <span className={`text-[11px] font-bold tabular-nums ${cell.inMonth ? 'text-primary-700' : 'text-primary-300'}`}>
+          {cell.day}
+        </span>
+        {hasItems && (
+          <span className="text-[9px] font-bold text-primary-400 tabular-nums">
+            {items.length}
+          </span>
+        )}
+      </div>
+      {hasItems && (
+        <>
+          {/* Mobile: up to 2 thumbs. Hidden on sm+. */}
+          <div className="flex gap-0.5 mt-1 sm:hidden">
+            {items.slice(0, MAX_MOBILE).map(item => (
+              <ThumbButton key={item.payment.id} item={item} onViewReceipt={onViewReceipt} />
+            ))}
+            {items.length > MAX_MOBILE && <OverflowBadge count={items.length - MAX_MOBILE} />}
+          </div>
+          {/* Desktop: up to 3 thumbs. */}
+          <div className="hidden sm:flex gap-0.5 mt-1">
+            {items.slice(0, MAX_DESKTOP).map(item => (
+              <ThumbButton key={item.payment.id} item={item} onViewReceipt={onViewReceipt} />
+            ))}
+            {items.length > MAX_DESKTOP && <OverflowBadge count={items.length - MAX_DESKTOP} />}
+          </div>
+        </>
+      )}
+    </Wrapper>
+  );
+};
+
+const ThumbButton: React.FC<{
+  item: GalleryItem;
+  onViewReceipt: (receiptId: string) => void;
+}> = ({ item, onViewReceipt }) => (
+  <button
+    onClick={e => { e.stopPropagation(); onViewReceipt(item.receipt.id); }}
+    className="w-6 h-6 sm:w-7 sm:h-7 rounded border border-primary-200 bg-white overflow-hidden hover:border-primary-400 flex-shrink-0"
+    title={`${item.liability?.name ?? 'Unknown loan'} · ${item.receipt.fileName} · ${formatReceiptSize(item.receipt.size)}`}
+    aria-label={`View receipt ${item.receipt.fileName}`}
+  >
+    <ThumbnailImage
+      receiptId={item.receipt.id}
+      mimeType={item.receipt.mimeType}
+      alt={item.receipt.fileName}
+      className="w-full h-full"
+    />
+  </button>
+);
+
+const OverflowBadge: React.FC<{ count: number }> = ({ count }) => (
+  <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded bg-primary-100 text-[10px] font-bold text-primary-600 flex-shrink-0">
+    +{count}
+  </span>
+);
+
+function formatDayHeading(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
 
 // --- History ----------------------------------------------------------------
 
