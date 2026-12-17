@@ -452,16 +452,30 @@ const DayCell: React.FC<{
   const MAX_MOBILE = 2;
   const hasItems = items.length > 0;
 
-  const Wrapper: React.ElementType = hasItems ? 'button' : 'div';
-  const wrapperProps = hasItems
-    ? { onClick: onOpenDay, 'aria-label': `${items.length} receipt${items.length !== 1 ? 's' : ''} on this day` }
-    : {};
+  // Outer MUST be a div (not a button) because the thumbnails inside are
+  // real <button> elements. Nesting buttons is invalid HTML and React 19
+  // flags it with a validateDOMNesting error on every render, which cascades
+  // into reconciliation churn — the actual cause of the viewer flicker.
+  // role + tabIndex + Enter/Space handler preserves keyboard a11y.
+  const handleKeyDown = hasItems
+    ? (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpenDay();
+        }
+      }
+    : undefined;
 
   return (
-    <Wrapper
-      {...wrapperProps}
+    <div
+      role={hasItems ? 'button' : undefined}
+      tabIndex={hasItems ? 0 : undefined}
+      onClick={hasItems ? onOpenDay : undefined}
+      onKeyDown={handleKeyDown}
+      aria-label={hasItems ? `${items.length} receipt${items.length !== 1 ? 's' : ''} on this day` : undefined}
       className={`relative text-left rounded-lg border transition-colors
         min-h-[4.5rem] sm:min-h-[5.5rem] p-1.5 sm:p-2
+        ${hasItems ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500' : ''}
         ${cell.inMonth ? 'bg-white border-primary-100' : 'bg-primary-50/30 border-transparent opacity-50'}
         ${cell.isToday ? 'ring-2 ring-primary-400 border-primary-200' : ''}
         ${hasItems && cell.inMonth ? 'hover:border-primary-300 hover:bg-primary-50/50' : ''}`}
@@ -494,7 +508,7 @@ const DayCell: React.FC<{
           </div>
         </>
       )}
-    </Wrapper>
+    </div>
   );
 };
 
