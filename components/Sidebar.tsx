@@ -5,6 +5,7 @@ import { WallpaperPicker } from './WallpaperPicker';
 import { BackupNudge, backupNudge, relativeTimeSince } from '../utils/meta';
 import { estimateStorage, StorageEstimate } from '../utils/storage';
 import { isIOSLike } from '../utils/platform';
+import { useFolder, FolderStatus } from './FolderContext';
 
 interface NavItem {
   key: string;
@@ -165,6 +166,7 @@ export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, on
         <div className="border-t border-primary-100 p-4 flex-shrink-0 space-y-3">
           {onOpenBackup && (
             <>
+              <FolderBlock />
               <StorageLine dirtyToken={storageDirtyToken} />
               <BackupBlock
                 lastBackupAt={lastBackupAt ?? null}
@@ -184,6 +186,57 @@ export const Sidebar: React.FC<Props> = ({ currentView, onNavigate, userName, on
         </div>
       </aside>
     </>
+  );
+};
+
+const FOLDER_COPY: Record<FolderStatus, { line: string; tone: 'muted' | 'amber' | 'red' }> = {
+  unsupported: { line: 'Receipts folder: not supported in this browser', tone: 'red' },
+  'not-picked': { line: 'Receipts folder: not picked yet', tone: 'amber' },
+  locked:      { line: 'Receipts folder: locked (needs permission)',    tone: 'amber' },
+  ready:       { line: 'Receipts folder: unlocked',                     tone: 'muted' },
+};
+
+const FolderBlock: React.FC = () => {
+  const folder = useFolder();
+  const { line, tone } = FOLDER_COPY[folder.status];
+
+  const supported = folder.status !== 'unsupported';
+  const primary = folder.status === 'not-picked'
+    ? { label: 'Pick folder', action: () => folder.pickNew() }
+    : folder.status === 'locked'
+    ? { label: 'Unlock', action: () => folder.ensureReady() }
+    : null;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-start gap-2">
+        <svg className={`w-4 h-4 mt-0.5 flex-shrink-0 ${tone === 'red' ? 'text-red-600' : tone === 'amber' ? 'text-amber-600' : 'text-primary-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+        </svg>
+        <p className={`text-[11px] leading-snug ${tone === 'red' ? 'text-red-700 font-bold' : tone === 'amber' ? 'text-amber-700 font-bold' : 'text-primary-500 font-medium'}`}>
+          {line}
+          {folder.handle?.name && folder.status === 'ready' && (
+            <> · <span className="font-bold text-primary-700" title={folder.handle.name}>{folder.handle.name}</span></>
+          )}
+        </p>
+      </div>
+      {primary && (
+        <button
+          onClick={primary.action}
+          className="w-full px-3 py-2 rounded-xl text-xs font-bold min-h-11 bg-amber-500 text-white hover:bg-amber-600 flex items-center justify-center gap-2"
+        >
+          {primary.label}
+        </button>
+      )}
+      {supported && folder.handle && folder.status === 'ready' && (
+        <button
+          onClick={() => folder.pickNew()}
+          className="w-full px-3 py-2 rounded-xl text-xs font-bold min-h-11 border border-primary-200 bg-white text-primary-600 hover:bg-primary-50 flex items-center justify-center gap-2"
+        >
+          Change folder
+        </button>
+      )}
+    </div>
   );
 };
 
