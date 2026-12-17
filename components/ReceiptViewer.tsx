@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { FinancialPayment, FinancialReceipt } from '../types';
@@ -88,32 +88,41 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
   }, [receipt?.id, payments]);
 
   const handleDownload = () => {
-    if (!blobUrl || !receipt) return;
+    if (!blobUrl || !activeReceipt) return;
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = receipt.fileName;
+    a.download = activeReceipt.fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   };
 
+  // Remember the last non-null receipt so the Modal doesn't unmount on a
+  // single-render blip where the parent's `receipt` prop goes null while
+  // `open` is still true. Without this, the viewer tears down and rebuilds
+  // (new 300ms animation, fresh IDB fetch, fresh PDF load) each time —
+  // which looks exactly like a 1–2 second on/off flicker.
+  const lastSeen = useRef<FinancialReceipt | null>(null);
+  if (receipt) lastSeen.current = receipt;
+  const activeReceipt = receipt ?? lastSeen.current;
+
   const handleDelete = () => {
-    if (!receipt) return;
-    onDelete(receipt.id);
+    if (!activeReceipt) return;
+    onDelete(activeReceipt.id);
     onClose();
   };
 
-  if (!receipt) return null;
+  if (!open) return null;
 
-  const isPdf = receipt.mimeType === 'application/pdf';
-  const isImage = receipt.mimeType.startsWith('image/');
+  const isPdf = activeReceipt?.mimeType === 'application/pdf';
+  const isImage = activeReceipt?.mimeType.startsWith('image/') ?? false;
 
   return (
     <Modal
       isOpen={open}
       onClose={onClose}
-      title={receipt.fileName}
-      subtitle={`${mimeTag(receipt.mimeType)} · ${formatReceiptSize(receipt.size)}`}
+      title={activeReceipt?.fileName ?? 'Receipt'}
+      subtitle={activeReceipt ? `${mimeTag(activeReceipt.mimeType)} · ${formatReceiptSize(activeReceipt.size)}` : ''}
     >
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 border-b border-primary-100 bg-primary-50/40">
@@ -209,7 +218,7 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
         {!loadError && blobUrl && isImage && (
           <img
             src={blobUrl}
-            alt={receipt.fileName}
+            alt={activeReceipt?.fileName ?? ''}
             className="max-w-full rounded-lg shadow-lg"
             style={{ transform: `scale(${zoom})`, transformOrigin: 'top center', touchAction: 'pinch-zoom' }}
           />

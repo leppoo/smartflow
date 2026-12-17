@@ -141,9 +141,15 @@ const App: React.FC = () => {
     writeMeta({ lastBackupAt: now });
     setLastBackupAt(now);
   };
-  const viewerReceipt = viewerReceiptId
-    ? financialData.receipts.find(r => r.id === viewerReceiptId) ?? null
-    : null;
+  // Memoize so the object identity is stable across App renders where neither
+  // viewerReceiptId nor the receipts array changed — stops downstream props
+  // on ReceiptViewer from churning.
+  const viewerReceipt = React.useMemo(
+    () => (viewerReceiptId ? financialData.receipts.find(r => r.id === viewerReceiptId) ?? null : null),
+    [viewerReceiptId, financialData.receipts],
+  );
+
+  const handleViewerClose = React.useCallback(() => setViewerReceiptId(null), []);
 
   const handleDeletePayment = async (paymentId: string) => {
     const current = financialData;
@@ -444,8 +450,12 @@ const App: React.FC = () => {
 
       <Suspense fallback={null}>
         <ReceiptViewer
-          open={!!viewerReceipt}
-          onClose={() => setViewerReceiptId(null)}
+          // Drive open from the stable id state, not from the lookup result.
+          // If the receipt briefly can't be found during a re-render the
+          // viewer stays open on its last-seen receipt rather than tearing
+          // the whole Modal down and back up.
+          open={viewerReceiptId !== null}
+          onClose={handleViewerClose}
           receipt={viewerReceipt}
           payments={financialData.payments}
           onDelete={handleDeleteReceipt}
