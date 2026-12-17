@@ -418,8 +418,9 @@ const Gallery: React.FC<{
                   <div className="w-14 h-14 flex-shrink-0 rounded-lg overflow-hidden bg-primary-50 border border-primary-100">
                     <ThumbnailImage
                       receiptId={item.receipt.id}
+                      diskName={item.receipt.fileName}
                       mimeType={item.receipt.mimeType}
-                      alt={item.receipt.fileName}
+                      alt={item.receipt.originalName ?? item.receipt.fileName}
                       className="w-full h-full"
                     />
                   </div>
@@ -524,8 +525,9 @@ const ThumbButton: React.FC<{
   >
     <ThumbnailImage
       receiptId={item.receipt.id}
+      diskName={item.receipt.fileName}
       mimeType={item.receipt.mimeType}
-      alt={item.receipt.fileName}
+      alt={item.receipt.originalName ?? item.receipt.fileName}
       className="w-full h-full"
     />
   </button>

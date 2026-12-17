@@ -9,6 +9,7 @@ import {
   ImportPreview,
   parseBackupForPreview,
 } from '../utils/backup';
+import { useFolder } from './FolderContext';
 
 interface Props {
   open: boolean;
@@ -34,6 +35,8 @@ export const BackupModal: React.FC<Props> = ({ open, onClose, onExported, onImpo
   const [importError, setImportError] = useState<string | null>(null);
   const [importDone, setImportDone] = useState(false);
 
+  const folder = useFolder();
+
   useEffect(() => {
     if (!open) {
       setExportResult(null);
@@ -52,14 +55,25 @@ export const BackupModal: React.FC<Props> = ({ open, onClose, onExported, onImpo
     setExportError(null);
     setExportResult(null);
     try {
-      const { zipBlob, summary } = await buildBackup(includeReceipts);
+      // Reading the user's receipts folder requires permission. Ask inside
+      // this click handler (user gesture) when receipts are included so
+      // Chrome doesn't auto-deny the prompt.
+      let handle: FileSystemDirectoryHandle | null = null;
+      if (includeReceipts) {
+        const ok = await folder.ensureReady();
+        if (ok) handle = folder.handle;
+      }
+      const { zipBlob, summary } = await buildBackup(includeReceipts, handle);
       downloadBackup(zipBlob);
       onExported?.();
       const skippedNote = summary.skipped.length
         ? ` · ${summary.skipped.length} receipt${summary.skipped.length !== 1 ? 's' : ''} could not be read and were omitted`
         : '';
+      const folderNote = includeReceipts && !handle
+        ? ' · receipts skipped (folder access not granted)'
+        : '';
       setExportResult(
-        `Backup downloaded — ${formatBytes(summary.bytes)} · ${summary.receiptCount} receipt${summary.receiptCount !== 1 ? 's' : ''} included${skippedNote}`
+        `Backup downloaded — ${formatBytes(summary.bytes)} · ${summary.receiptCount} receipt${summary.receiptCount !== 1 ? 's' : ''} included${skippedNote}${folderNote}`
       );
     } catch (e) {
       setExportError(e instanceof Error ? e.message : 'Export failed.');
@@ -89,7 +103,16 @@ export const BackupModal: React.FC<Props> = ({ open, onClose, onExported, onImpo
     setImporting(true);
     setImportError(null);
     try {
-      await commitImport(preview);
+      // Writing receipt files to the user's folder requires permission.
+      // If they skip the prompt, metadata still imports but files won't
+      // land on disk — ReceiptViewer will mark those as "file not found,
+      // re-upload to restore".
+      let handle: FileSystemDirectoryHandle | null = null;
+      if (preview.receiptBlobCount > 0) {
+        const ok = await folder.ensureReady();
+        if (ok) handle = folder.handle;
+      }
+      await commitImport(preview, handle);
       setImportDone(true);
       onImported();
     } catch (e) {

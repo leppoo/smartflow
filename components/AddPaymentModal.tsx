@@ -14,6 +14,9 @@ import {
   storeNewReceipt,
 } from '../utils/receipts';
 import { loadPdfDocument, renderPdfPageToCanvas } from '../utils/pdf';
+import { buildReceiptFilename } from '../utils/filename';
+import { listFileNames } from '../utils/fsa';
+import { useFolder } from './FolderContext';
 
 interface Props {
   open: boolean;
@@ -66,6 +69,8 @@ export const AddPaymentModal: React.FC<Props> = ({
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const folder = useFolder();
 
   // Reset state whenever the modal opens so prefill from prior opens doesn't leak.
   useEffect(() => {
@@ -143,7 +148,29 @@ export const AddPaymentModal: React.FC<Props> = ({
         if (dedupe.existing) {
           receiptId = dedupe.existing.id;
         } else {
-          const stored = await storeNewReceipt(file, dedupe.sha256);
+          // Writing to disk — make sure we have a folder and permission.
+          // ensureReady() opens the picker (if no handle) or the permission
+          // prompt (if handle exists but is locked). Called synchronously
+          // inside this click handler to keep transient activation alive.
+          const ready = await folder.ensureReady();
+          if (!ready) {
+            setFormError(
+              folder.status === 'unsupported'
+                ? 'Receipts need to be stored in a folder on disk. Your browser does not support that — use Chrome, Edge, or Opera on desktop.'
+                : 'Access to your receipts folder was not granted. Pick a folder and allow access to save this receipt.',
+            );
+            return;
+          }
+          const handle = folder.handle!;
+          const liability = liabilities.find(l => l.id === liabilityId);
+          const existingNames = new Set(await listFileNames(handle));
+          const diskName = buildReceiptFilename({
+            date: datePaid,
+            loanName: liability?.name,
+            lenderName: liability?.lender,
+            originalName: file.name,
+          }, existingNames);
+          const stored = await storeNewReceipt(file, dedupe.sha256, diskName, handle);
           receiptId = stored.id;
           newReceipt = stored;
         }

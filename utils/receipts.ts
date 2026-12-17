@@ -1,10 +1,6 @@
 import { FinancialPayment, FinancialReceipt } from '../types';
-import {
-  deleteReceipt as idbDeleteReceipt,
-  deleteThumbnail as idbDeleteThumbnail,
-  putReceipt,
-  putThumbnail,
-} from './db';
+import { deleteThumbnail as idbDeleteThumbnail, putThumbnail } from './db';
+import { deleteFile, readFile as fsaReadFile, writeFile } from './fsa';
 import { makeThumbnail } from './pdf';
 
 export const MAX_RECEIPT_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -36,17 +32,9 @@ export async function hashFile(file: Blob): Promise<string> {
   return hex;
 }
 
-export interface AddReceiptResult {
-  receipt: FinancialReceipt;
-  // true when hash matched an existing receipt. The blob is NOT re-written and
-  // the caller should NOT append `receipt` to the metadata list — just reuse
-  // the id for the new payment and surface a warn-and-allow notice.
-  duplicate: boolean;
-}
-
 // Validate the file and compute its hash without touching storage. Used by
 // the Add Payment modal to show a dedupe notice before the user commits —
-// no orphan blobs land in IDB if they cancel out of the flow.
+// no partial writes land on disk if they cancel out of the flow.
 export interface DuplicateCheck {
   sha256: string;
   existing: FinancialReceipt | null;
@@ -71,18 +59,25 @@ export async function checkReceiptDuplicate(
   return { sha256, existing };
 }
 
-// Write the blob and (best-effort) a thumbnail to IDB, then return the
-// metadata. Callers only reach here after the user confirms a save.
-export async function storeNewReceipt(file: File, sha256: string): Promise<FinancialReceipt> {
+// Write the blob to the user's receipts folder as `diskName` and store a
+// best-effort thumbnail in IndexedDB. Callers reach this only after the user
+// confirms a save in the Add Payment flow.
+export async function storeNewReceipt(
+  file: File,
+  sha256: string,
+  diskName: string,
+  folderHandle: FileSystemDirectoryHandle,
+): Promise<FinancialReceipt> {
+  await writeFile(folderHandle, diskName, file);
   const receipt: FinancialReceipt = {
     id: crypto.randomUUID(),
-    fileName: file.name,
+    fileName: diskName,
+    originalName: file.name,
     mimeType: file.type,
     size: file.size,
     sha256,
     createdAt: Date.now(),
   };
-  await putReceipt(receipt.id, file);
   // Thumbnail is best-effort — a failure here (pdf.js worker blocked, huge
   // PDF, OOM on mobile) must not fail the upload. Lists regenerate lazily.
   try {
@@ -94,16 +89,14 @@ export async function storeNewReceipt(file: File, sha256: string): Promise<Finan
   return receipt;
 }
 
-export async function addReceipt(
-  file: File,
-  existingReceipts: readonly FinancialReceipt[],
-): Promise<AddReceiptResult> {
-  const check = await checkReceiptDuplicate(file, existingReceipts);
-  if (check.existing) {
-    return { receipt: check.existing, duplicate: true };
-  }
-  const receipt = await storeNewReceipt(file, check.sha256);
-  return { receipt, duplicate: false };
+// Read a receipt back from disk. Returns null if the user deleted or
+// renamed the file in Explorer — callers surface this as "file not found,
+// re-upload to restore".
+export async function readReceipt(
+  receipt: FinancialReceipt,
+  folderHandle: FileSystemDirectoryHandle,
+): Promise<Blob | null> {
+  return fsaReadFile(folderHandle, receipt.fileName);
 }
 
 export interface DeleteReceiptResult {
@@ -112,23 +105,30 @@ export interface DeleteReceiptResult {
   receipts: FinancialReceipt[];
 }
 
-// Delete the blob, thumbnail, and metadata entry only when no payment still
-// references the receiptId. The reference count is derived by scanning
-// `payments` on every call — there is no stored refcount to drift.
+// Delete the file from disk, the thumbnail from IDB, and the metadata entry,
+// but only when no payment still references the receiptId. The reference
+// count is derived by scanning `payments` on every call — there is no stored
+// refcount to drift. If folderHandle is null or permission is missing, the
+// metadata and thumbnail are still cleaned up; the file on disk stays until
+// permission is granted next time.
 export async function deleteReceiptIfOrphaned(
   receiptId: string,
   payments: readonly FinancialPayment[],
   receipts: readonly FinancialReceipt[],
+  folderHandle: FileSystemDirectoryHandle | null,
 ): Promise<DeleteReceiptResult> {
   if (payments.some(p => p.receiptId === receiptId)) {
     return { deleted: false, receipts: [...receipts] };
   }
-  // If a blob is already gone (e.g. IDB cleared out-of-band) we still want
-  // to drop the stale metadata — swallow and continue.
-  try {
-    await idbDeleteReceipt(receiptId);
-  } catch (e) {
-    console.warn('Failed to delete receipt blob', e);
+  const target = receipts.find(r => r.id === receiptId);
+  if (folderHandle && target) {
+    try {
+      await deleteFile(folderHandle, target.fileName);
+    } catch (e) {
+      // Permission denied, folder gone, etc. Clean up metadata regardless —
+      // the orphan on disk is harmless and the user can trash it manually.
+      console.warn('Failed to delete receipt file from folder', e);
+    }
   }
   try {
     await idbDeleteThumbnail(receiptId);

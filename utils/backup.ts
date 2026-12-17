@@ -1,16 +1,18 @@
 // Whole-app backup as a single ZIP:
 //   data.json              — every smartflow_* localStorage key
-//   receipts/<id>.<ext>    — raw receipt blobs from IndexedDB (optional)
+//   receipts/<diskName>    — raw receipt files read from the user's folder
+//                            via the File System Access API (optional).
 //
 // Import snapshots localStorage first so a partial failure can be rolled
-// back. Receipt blobs are verified against the SHA-256 stored in the backup
-// before being written — mismatches are skipped and surfaced to the user,
-// never aborting the whole import.
+// back. Receipt files are verified against the SHA-256 stored in the backup
+// before being written into the user's folder — mismatches are skipped and
+// surfaced, never aborting the whole import.
 
 import { zip, unzip, strToU8, strFromU8 } from 'fflate';
 import { FinancialReceipt } from '../types';
-import { getReceipt, putReceipt, deleteThumbnail } from './db';
+import { deleteThumbnail } from './db';
 import { hashFile } from './receipts';
+import { readFile as fsaRead, writeFile as fsaWrite } from './fsa';
 
 export const LS_KEYS = [
   'smartflow_invoices',
@@ -66,7 +68,10 @@ export function estimateBackupSize(includeReceipts: boolean): number {
   return total;
 }
 
-export async function buildBackup(includeReceipts: boolean): Promise<{ zipBlob: Blob; summary: ExportSummary }> {
+export async function buildBackup(
+  includeReceipts: boolean,
+  folderHandle: FileSystemDirectoryHandle | null,
+): Promise<{ zipBlob: Blob; summary: ExportSummary }> {
   const storage: BackupData['storage'] = {};
   for (const k of LS_KEYS) {
     const v = localStorage.getItem(k);
@@ -86,7 +91,7 @@ export async function buildBackup(includeReceipts: boolean): Promise<{ zipBlob: 
   const skipped: FinancialReceipt[] = [];
   let receiptCount = 0;
 
-  if (includeReceipts && storage.smartflow_financials) {
+  if (includeReceipts && folderHandle && storage.smartflow_financials) {
     let receipts: FinancialReceipt[] = [];
     try {
       const parsed = JSON.parse(storage.smartflow_financials);
@@ -95,12 +100,12 @@ export async function buildBackup(includeReceipts: boolean): Promise<{ zipBlob: 
 
     for (const r of receipts) {
       try {
-        const blob = await getReceipt(r.id);
+        const blob = await fsaRead(folderHandle, r.fileName);
         if (!blob) { skipped.push(r); continue; }
-        files[`receipts/${r.id}${extFor(r.mimeType)}`] = new Uint8Array(await blob.arrayBuffer());
+        files[`receipts/${r.fileName}`] = new Uint8Array(await blob.arrayBuffer());
         receiptCount++;
       } catch (e) {
-        console.warn('Failed to read receipt for backup', r.id, e);
+        console.warn('Failed to read receipt for backup', r.fileName, e);
         skipped.push(r);
       }
     }
@@ -180,7 +185,7 @@ export async function parseBackupForPreview(zipBlob: Blob): Promise<ImportPrevie
   const mismatches: ImportMismatch[] = [];
   let receiptBlobCount = 0;
   for (const r of receipts) {
-    const name = `receipts/${r.id}${extFor(r.mimeType)}`;
+    const name = `receipts/${r.fileName}`;
     const bytes = entries[name];
     if (!bytes) continue; // metadata-only, not in this backup
     const blob = new Blob([bytes], { type: r.mimeType });
@@ -218,11 +223,13 @@ export async function parseBackupForPreview(zipBlob: Blob): Promise<ImportPrevie
   };
 }
 
-// Writes verified data to localStorage + IDB. Rolls back localStorage on
-// any failure. Blobs written before a failure are left in place — they're
-// cheap and the orphan-aware delete sweeps them next time their receiptId
-// goes away.
-export async function commitImport(preview: ImportPreview): Promise<void> {
+// Writes verified data to localStorage and receipt files to the user's
+// folder. Rolls back localStorage on any failure. Files written before a
+// failure stay in the folder — they're cheap and can be re-exported.
+export async function commitImport(
+  preview: ImportPreview,
+  folderHandle: FileSystemDirectoryHandle | null,
+): Promise<void> {
   const snapshot: Record<LsKey, string | null> = {} as Record<LsKey, string | null>;
   for (const k of LS_KEYS) snapshot[k] = localStorage.getItem(k);
 
@@ -242,16 +249,21 @@ export async function commitImport(preview: ImportPreview): Promise<void> {
     } catch { /* ignore */ }
     const skipIds = new Set(preview.mismatches.map(m => m.id));
 
-    for (const r of receipts) {
-      if (skipIds.has(r.id)) continue;
-      const name = `receipts/${r.id}${extFor(r.mimeType)}`;
-      const bytes = preview.entries[name];
-      if (!bytes) continue;
-      const blob = new Blob([bytes], { type: r.mimeType });
-      await putReceipt(r.id, blob);
-      // Thumbnails aren't shipped — drop any stale one so ThumbnailImage
-      // regenerates from the fresh blob on first render.
-      await deleteThumbnail(r.id).catch(() => undefined);
+    // Receipt files only land in the folder if the user granted access
+    // before confirming. Otherwise metadata imports but files don't — the
+    // viewer will mark them as "file not found, re-upload to restore".
+    if (folderHandle) {
+      for (const r of receipts) {
+        if (skipIds.has(r.id)) continue;
+        const name = `receipts/${r.fileName}`;
+        const bytes = preview.entries[name];
+        if (!bytes) continue;
+        const blob = new Blob([bytes], { type: r.mimeType });
+        await fsaWrite(folderHandle, r.fileName, blob);
+        // Thumbnails aren't shipped — drop any stale one so ThumbnailImage
+        // regenerates from the fresh file on first render.
+        await deleteThumbnail(r.id).catch(() => undefined);
+      }
     }
   } catch (e) {
     for (const k of LS_KEYS) {
@@ -261,13 +273,6 @@ export async function commitImport(preview: ImportPreview): Promise<void> {
     }
     throw e;
   }
-}
-
-function extFor(mime: string): string {
-  if (mime === 'application/pdf') return '.pdf';
-  if (mime === 'image/png') return '.png';
-  if (mime === 'image/jpeg') return '.jpg';
-  return '';
 }
 
 function countJSONArray(raw: string | undefined): number {

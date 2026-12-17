@@ -1,20 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { getReceipt, getThumbnail, putThumbnail } from '../utils/db';
+import { getThumbnail, putThumbnail } from '../utils/db';
+import { readFile } from '../utils/fsa';
+import { useFolder } from './FolderContext';
 
 interface Props {
   receiptId: string;
+  // On-disk filename inside the user's receipts folder — used only for
+  // regeneration when the thumbnail isn't cached.
+  diskName: string;
   mimeType: string;
   alt: string;
   className?: string;
 }
 
-// Fetches a small JPEG thumbnail from IndexedDB and renders it. If the
-// thumbnail isn't there (e.g. restored from backup, or an older receipt
-// uploaded before thumbnails existed), regenerates from the original blob
-// via utils/pdf.makeThumbnail and stores it back for next time.
-export const ThumbnailImage: React.FC<Props> = ({ receiptId, mimeType, alt, className }) => {
+// Primary path: read the cached JPEG thumbnail from IndexedDB. These are
+// written at upload time, so for any receipt added in this browser they'll
+// be present and the folder permission isn't needed for list rendering.
+// Fallback: regenerate by reading the original file from the user's folder.
+// That path requires folder permission — if not granted, we just show the
+// placeholder; the viewer prompts for permission on open and the next render
+// will have a cached thumb.
+export const ThumbnailImage: React.FC<Props> = ({ receiptId, diskName, mimeType, alt, className }) => {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const folder = useFolder();
 
   useEffect(() => {
     let cancelled = false;
@@ -25,8 +34,8 @@ export const ThumbnailImage: React.FC<Props> = ({ receiptId, mimeType, alt, clas
     (async () => {
       try {
         let thumb = await getThumbnail(receiptId);
-        if (!thumb) {
-          const original = await getReceipt(receiptId);
+        if (!thumb && folder.handle && folder.status === 'ready') {
+          const original = await readFile(folder.handle, diskName);
           if (original) {
             const { makeThumbnail } = await import('../utils/pdf');
             thumb = await makeThumbnail(original);
@@ -51,7 +60,7 @@ export const ThumbnailImage: React.FC<Props> = ({ receiptId, mimeType, alt, clas
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [receiptId]);
+  }, [receiptId, diskName, folder.handle, folder.status]);
 
   if (failed) {
     return (

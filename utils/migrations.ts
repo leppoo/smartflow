@@ -1,6 +1,6 @@
 import { FinancialData, FinancialPayment } from '../types';
 
-export const FINANCIALS_SCHEMA_VERSION = 2;
+export const FINANCIALS_SCHEMA_VERSION = 3;
 
 export function emptyFinancials(): FinancialData {
   return {
@@ -49,29 +49,44 @@ export function migrateFinancials(raw: unknown): FinancialData {
 
   // v1 -> v2: each liability with amountPaid > 0 becomes one kind:'opening' payment.
   // Guard against double-insertion so this stays idempotent even if schemaVersion was lost.
-  const hasOpening = new Set(
-    merged.payments.filter(p => p.kind === 'opening').map(p => p.liabilityId)
-  );
+  if (merged.schemaVersion < 2) {
+    const hasOpening = new Set(
+      merged.payments.filter(p => p.kind === 'opening').map(p => p.liabilityId)
+    );
 
-  const nowMs = merged.lastUpdated || Date.now();
-  const fallbackMonth = toYYYYMM(nowMs);
-  const fallbackDate = toYYYYMMDD(nowMs);
+    const nowMs = merged.lastUpdated || Date.now();
+    const fallbackMonth = toYYYYMM(nowMs);
+    const fallbackDate = toYYYYMMDD(nowMs);
 
-  for (const l of merged.liabilities) {
-    if (hasOpening.has(l.id)) continue;
-    const amount = Number(l.amountPaid) || 0;
-    if (amount <= 0) continue;
-    const opening: FinancialPayment = {
-      id: crypto.randomUUID(),
-      liabilityId: l.id,
-      kind: 'opening',
-      date: fallbackDate,
-      forMonth: l.startMonth || fallbackMonth,
-      amount,
-    };
-    merged.payments.push(opening);
+    for (const l of merged.liabilities) {
+      if (hasOpening.has(l.id)) continue;
+      const amount = Number(l.amountPaid) || 0;
+      if (amount <= 0) continue;
+      const opening: FinancialPayment = {
+        id: crypto.randomUUID(),
+        liabilityId: l.id,
+        kind: 'opening',
+        date: fallbackDate,
+        forMonth: l.startMonth || fallbackMonth,
+        amount,
+      };
+      merged.payments.push(opening);
+    }
+    merged.schemaVersion = 2;
   }
 
-  merged.schemaVersion = FINANCIALS_SCHEMA_VERSION;
+  // v2 -> v3: receipts moved out of IndexedDB and into a user-picked folder
+  // on disk (File System Access API). The old blobs were dropped on the IDB
+  // schema bump; here we wipe the metadata and null out every payment's
+  // receiptId so nothing dangles pointing at a storage location that no
+  // longer exists. The user chose "Wipe and re-upload" over a migration.
+  if (merged.schemaVersion < 3) {
+    merged.receipts = [];
+    merged.payments = merged.payments.map(p => (
+      p.receiptId ? { ...p, receiptId: undefined } : p
+    ));
+    merged.schemaVersion = 3;
+  }
+
   return merged;
 }

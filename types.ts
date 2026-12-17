@@ -101,7 +101,13 @@ export interface FinancialPayment {
 
 export interface FinancialReceipt {
   id: string;
+  // The on-disk filename inside the user's receipts folder. Option-3 shape:
+  //   YYYY-MM-DD_Loan-Lender_<original>.ext
+  // Also used as the storage key when reading / deleting the file.
   fileName: string;
+  // What the user originally uploaded (e.g. "cimb-dec-transfer.pdf"). Kept
+  // separately so renaming on disk doesn't lose the human label.
+  originalName?: string;
   mimeType: string;
   size: number;
   sha256: string;

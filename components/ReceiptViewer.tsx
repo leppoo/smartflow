@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { FinancialPayment, FinancialReceipt } from '../types';
-import { formatReceiptSize } from '../utils/receipts';
-import { getReceipt } from '../utils/db';
+import { formatReceiptSize, readReceipt } from '../utils/receipts';
 import { Modal } from './Modal';
+import { useFolder } from './FolderContext';
 
 // Set the worker once for the lifetime of this module. Bundled locally by
 // Vite via ?url — never a CDN — so it works offline after first load.
@@ -35,6 +35,8 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
   const [zoom, setZoom] = useState<number>(1);
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
 
+  const folder = useFolder();
+
   // Loader: fetch the blob from IDB once per (open, receipt id) and give
   // <Document> a string URL rather than the Blob itself. react-pdf's
   // internal diff on `file` is conservative with Blobs even when the
@@ -57,19 +59,33 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
     }
     let cancelled = false;
     let createdUrl: string | null = null;
-    getReceipt(receipt.id)
-      .then(b => {
-        if (cancelled) return;
-        if (!b) {
-          setLoadError('The original file is no longer in browser storage. Re-upload it to restore.');
+    (async () => {
+      try {
+        const ok = await folder.ensureReady();
+        if (!ok) {
+          if (cancelled) return;
+          setLoadError(
+            folder.status === 'unsupported'
+              ? 'Your browser cannot read receipts stored in a folder. Use Chrome, Edge, or Opera on desktop.'
+              : 'Access to your receipts folder was not granted. Click View again to retry.',
+          );
           return;
         }
-        createdUrl = URL.createObjectURL(b);
+        if (!receipt) return;
+        const handle = folder.handle;
+        if (!handle) return;
+        const blob = await readReceipt(receipt, handle);
+        if (cancelled) return;
+        if (!blob) {
+          setLoadError(`"${receipt.fileName}" is not in the receipts folder anymore. It may have been moved or renamed in Explorer. Re-upload to restore.`);
+          return;
+        }
+        createdUrl = URL.createObjectURL(blob);
         setBlobUrl(createdUrl);
-      })
-      .catch(e => {
+      } catch (e) {
         if (!cancelled) setLoadError(e instanceof Error ? e.message : 'Could not open receipt.');
-      });
+      }
+    })();
     return () => {
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);

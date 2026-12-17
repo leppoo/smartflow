@@ -17,6 +17,7 @@ import { FirstUploadNudge } from './components/FirstUploadNudge';
 import { FINANCIALS_SCHEMA_VERSION, emptyFinancials, migrateFinancials } from './utils/migrations';
 import { readMeta, writeMeta } from './utils/meta';
 import { requestPersist, isPersisted } from './utils/storage';
+import { useFolder } from './components/FolderContext';
 
 // Lazy so react-pdf + pdfjs don't land in the main bundle until a user opens
 // a receipt for the first time.
@@ -136,6 +137,8 @@ const App: React.FC = () => {
   const [storageDirty, setStorageDirty] = useState(0);
   const [showFirstUploadNudge, setShowFirstUploadNudge] = useState(false);
 
+  const folder = useFolder();
+
   const handleExported = () => {
     const now = Date.now();
     writeMeta({ lastBackupAt: now });
@@ -163,7 +166,12 @@ const App: React.FC = () => {
     // references it. If not, the orphan-aware delete sweeps the blob.
     if (target.receiptId) {
       try {
-        const result = await deleteReceiptIfOrphaned(target.receiptId, updatedPayments, current.receipts);
+        const result = await deleteReceiptIfOrphaned(
+          target.receiptId,
+          updatedPayments,
+          current.receipts,
+          folder.handle,
+        );
         updatedReceipts = result.receipts;
       } catch (e) {
         console.warn('Failed to clean up receipt after payment delete', e);
@@ -195,9 +203,9 @@ const App: React.FC = () => {
       };
       localStorage.setItem(FINANCIALS_KEY, JSON.stringify(next));
       // Now that metadata is gone, no payment still references it — safe to
-      // drop the blob + thumbnail. Best-effort; UI already updated.
-      deleteReceiptIfOrphaned(receiptId, updatedPayments, updatedReceipts)
-        .catch(e => console.warn('Failed to delete receipt blob', e));
+      // drop the file + thumbnail. Best-effort; UI already updated.
+      deleteReceiptIfOrphaned(receiptId, updatedPayments, updatedReceipts, folder.handle)
+        .catch(e => console.warn('Failed to delete receipt file', e));
       return next;
     });
     setStorageDirty(t => t + 1);
