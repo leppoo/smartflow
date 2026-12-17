@@ -22,8 +22,12 @@ const ZOOM_STEP = 0.25;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
 
+// Memoize once at module scope so every render passes the exact same object
+// reference to <Document options={...}>. react-pdf re-opens the document
+// whenever `options` fails reference equality, which was part of the flicker.
+const PDF_OPTIONS = {} as const;
+
 export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payments, onDelete }) => {
-  const [blob, setBlob] = useState<Blob | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [numPages, setNumPages] = useState<number>(0);
@@ -31,14 +35,18 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
   const [zoom, setZoom] = useState<number>(1);
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
 
-  // Depend on receipt?.id (primitive), NOT the receipt object — the parent
-  // computes viewerReceipt via .find() on every render, so the object
-  // identity changes even when the id is stable. Depending on the object
-  // caused an infinite effect-run → setState → re-render loop, which the
-  // user saw as the PDF flickering on and off.
+  // Loader: fetch the blob from IDB once per (open, receipt id) and give
+  // <Document> a string URL rather than the Blob itself. react-pdf's
+  // internal diff on `file` is conservative with Blobs even when the
+  // reference is stable — StrictMode double-mount could make it reopen the
+  // document and re-render the page, which read as a visible "on and off"
+  // blink. A string URL compares as a primitive and is trivially stable.
+  //
+  // The URL is tied to the loader's lifetime: the SAME cleanup function
+  // that cancels the fetch also revokes the URL, so there's no race where
+  // the URL vanishes before the PDF finishes rendering.
   useEffect(() => {
     if (!open || !receipt) {
-      setBlob(null);
       setBlobUrl(null);
       setLoadError(null);
       setNumPages(0);
@@ -48,6 +56,7 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
       return;
     }
     let cancelled = false;
+    let createdUrl: string | null = null;
     getReceipt(receipt.id)
       .then(b => {
         if (cancelled) return;
@@ -55,25 +64,20 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
           setLoadError('The original file is no longer in browser storage. Re-upload it to restore.');
           return;
         }
-        setBlob(b);
-        const url = URL.createObjectURL(b);
-        setBlobUrl(url);
+        createdUrl = URL.createObjectURL(b);
+        setBlobUrl(createdUrl);
       })
       .catch(e => {
         if (!cancelled) setLoadError(e instanceof Error ? e.message : 'Could not open receipt.');
       });
     return () => {
       cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
+    // Primitive id in deps — avoids re-firing when the parent recreates
+    // `receipt` via .find() on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, receipt?.id]);
-
-  // Revoke the object URL when it changes or the modal closes.
-  useEffect(() => {
-    return () => {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    };
-  }, [blobUrl]);
 
   const referencingCount = useMemo(() => {
     if (!receipt) return 0;
@@ -182,12 +186,13 @@ export const ReceiptViewer: React.FC<Props> = ({ open, onClose, receipt, payment
         {loadError && (
           <p className="text-sm text-red-600 font-medium text-center py-12">{loadError}</p>
         )}
-        {!loadError && !blob && (
+        {!loadError && !blobUrl && (
           <p className="text-sm text-primary-400 py-12">Loading…</p>
         )}
-        {!loadError && blob && isPdf && (
+        {!loadError && blobUrl && isPdf && (
           <Document
-            file={blob}
+            file={blobUrl}
+            options={PDF_OPTIONS}
             onLoadSuccess={({ numPages: n }) => setNumPages(n)}
             onLoadError={e => setLoadError(e.message)}
             loading={<p className="text-sm text-primary-400 py-12">Rendering PDF…</p>}
