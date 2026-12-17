@@ -83,14 +83,16 @@ export function isTrackable(liability: FinancialLiability): boolean {
   }
 }
 
-// Sum of all regular payments (opening payments excluded) for a liability.
-// `amountPaid` on the record is kept only for migration rollback — the UI
-// should use this derivation.
+// Total paid against a liability so far — includes both opening payments
+// (the pre-tracking amount, captured at migration) and every regular payment
+// since. This is what the "paid so far" / "remaining" UI should read; the
+// stored `liability.amountPaid` is kept only for v1 rollback safety and is
+// no longer updated once payments exist.
 export function derivedAmountPaid(
   liability: FinancialLiability,
   payments: readonly FinancialPayment[],
 ): number {
   return payments
-    .filter(p => p.liabilityId === liability.id && p.kind === 'regular')
+    .filter(p => p.liabilityId === liability.id)
     .reduce((s, p) => s + p.amount, 0);
 }

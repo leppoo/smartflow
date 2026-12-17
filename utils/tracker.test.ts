@@ -257,10 +257,19 @@ describe('derivedAmountPaid', () => {
     expect(paid).toBe(2000);
   });
 
-  it('excludes opening payments from the derived total', () => {
+  it('includes opening payments in the total so migrated loans count what was already paid', () => {
     const paid = derivedAmountPaid(loan(), [
       opening({ amount: 50000 }),
       regular({ amount: 1000 }),
+    ]);
+    expect(paid).toBe(51000);
+  });
+
+  it('ignores payments belonging to other liabilities', () => {
+    const paid = derivedAmountPaid(loan(), [
+      regular({ amount: 1000 }),
+      regular({ id: 'other-reg', liabilityId: 'other', amount: 9999 }),
+      opening({ id: 'other-opn', liabilityId: 'other', amount: 9999 }),
     ]);
     expect(paid).toBe(1000);
   });

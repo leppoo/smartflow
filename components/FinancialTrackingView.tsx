@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { FinancialData, Invoice, FinancialBankBalance, FinancialAsset, FinancialExpense } from '../types';
 import { formatCurrency, calculateTotal, createNewFinancialBankBalance, createNewAsset, createNewExpense } from '../utils/invoice';
+import { derivedAmountPaid } from '../utils/tracker';
 import { Modal } from './Modal';
 import { EditLiabilitiesView } from './EditLiabilitiesView';
 import { ExpensesHistoryView } from './ExpensesHistoryView';
@@ -74,7 +75,10 @@ export const FinancialTrackingView: React.FC<Props> = ({ financialData, invoices
   const totalAssets = assets.reduce((sum, a) => sum + (a.value || 0), 0);
   const totalExpenses = expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
   const todayExpensesTotal = todayExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
-  const totalLiabilities = (financialData.liabilities || []).reduce((sum, l) => sum + ((l.totalAmount || 0) - (l.amountPaid || 0)), 0);
+  const totalLiabilities = (financialData.liabilities || []).reduce((sum, l) => {
+    const paid = derivedAmountPaid(l, financialData.payments);
+    return sum + Math.max(0, (l.totalAmount || 0) - paid);
+  }, 0);
   const totalRevenue = invoices.reduce((sum, inv) => sum + calculateTotal(inv.items, inv.taxRate), 0);
   const netCashFlow = totalRevenue - totalExpenses;
 
@@ -522,9 +526,10 @@ export const FinancialTrackingView: React.FC<Props> = ({ financialData, invoices
             ) : (
               <div className="space-y-2">
                 {financialData.liabilities.map((liability) => {
-                  const remaining = (liability.totalAmount || 0) - (liability.amountPaid || 0);
+                  const paid = derivedAmountPaid(liability, financialData.payments);
+                  const remaining = Math.max(0, (liability.totalAmount || 0) - paid);
                   const paidPercent = liability.totalAmount > 0
-                    ? Math.round(((liability.amountPaid || 0) / liability.totalAmount) * 100)
+                    ? Math.min(100, Math.round((paid / liability.totalAmount) * 100))
                     : 0;
                   return (
                     <div key={liability.id} className="bg-primary-50/50 rounded-xl p-4 border border-primary-100">
