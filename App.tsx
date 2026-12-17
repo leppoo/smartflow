@@ -145,6 +145,36 @@ const App: React.FC = () => {
     ? financialData.receipts.find(r => r.id === viewerReceiptId) ?? null
     : null;
 
+  const handleDeletePayment = async (paymentId: string) => {
+    const current = financialData;
+    const target = current.payments.find(p => p.id === paymentId);
+    if (!target) return;
+
+    const updatedPayments = current.payments.filter(p => p.id !== paymentId);
+    let updatedReceipts = current.receipts;
+
+    // If the dropped payment had a receipt, see if any other payment still
+    // references it. If not, the orphan-aware delete sweeps the blob.
+    if (target.receiptId) {
+      try {
+        const result = await deleteReceiptIfOrphaned(target.receiptId, updatedPayments, current.receipts);
+        updatedReceipts = result.receipts;
+      } catch (e) {
+        console.warn('Failed to clean up receipt after payment delete', e);
+      }
+    }
+
+    const next: FinancialData = {
+      ...current,
+      payments: updatedPayments,
+      receipts: updatedReceipts,
+      lastUpdated: Date.now(),
+    };
+    setFinancialData(next);
+    localStorage.setItem(FINANCIALS_KEY, JSON.stringify(next));
+    setStorageDirty(t => t + 1);
+  };
+
   const handleDeleteReceipt = (receiptId: string) => {
     setFinancialData(prev => {
       const updatedPayments = prev.payments.map(p =>
@@ -368,6 +398,7 @@ const App: React.FC = () => {
             currency={financialData.currency}
             onBack={() => setView('dashboard')}
             onViewReceipt={setViewerReceiptId}
+            onDeletePayment={handleDeletePayment}
           />
         )}
 

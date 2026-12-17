@@ -7,6 +7,7 @@ import {
 import { formatCurrency } from '../utils/invoice';
 import { formatReceiptSize } from '../utils/receipts';
 import { ThumbnailImage } from './ThumbnailImage';
+import { Modal } from './Modal';
 
 interface Props {
   liabilities: FinancialLiability[];
@@ -15,6 +16,7 @@ interface Props {
   currency: string;
   onBack: () => void;
   onViewReceipt: (receiptId: string) => void;
+  onDeletePayment: (paymentId: string) => void;
 }
 
 type Tab = 'gallery' | 'history';
@@ -39,12 +41,28 @@ export const ReceiptsView: React.FC<Props> = ({
   currency,
   onBack,
   onViewReceipt,
+  onDeletePayment,
 }) => {
   const [tab, setTab] = useState<Tab>('gallery');
   const [liabilityFilter, setLiabilityFilter] = useState<string>('');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [receiptFilter, setReceiptFilter] = useState<ReceiptFilter>('all');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const pendingDeletePayment = pendingDeleteId
+    ? payments.find(p => p.id === pendingDeleteId) ?? null
+    : null;
+  const pendingDeleteLiability = pendingDeletePayment
+    ? liabilities.find(l => l.id === pendingDeletePayment.liabilityId)
+    : null;
+  const pendingDeleteReceipt = pendingDeletePayment?.receiptId
+    ? receipts.find(r => r.id === pendingDeletePayment.receiptId)
+    : null;
+  // Shared receipt check: can only orphan-delete the receipt blob if no
+  // other payment references it. The confirm copy adapts to this.
+  const pendingDeleteReceiptIsShared = pendingDeletePayment?.receiptId
+    ? payments.some(p => p.id !== pendingDeletePayment.id && p.receiptId === pendingDeletePayment.receiptId)
+    : false;
 
   const liabilityById = useMemo(() => {
     const m = new Map<string, FinancialLiability>();
@@ -160,8 +178,63 @@ export const ReceiptsView: React.FC<Props> = ({
           dateTo={dateTo}
           receiptFilter={receiptFilter}
           onViewReceipt={onViewReceipt}
+          onRequestDelete={setPendingDeleteId}
         />
       )}
+
+      <Modal
+        isOpen={!!pendingDeletePayment}
+        onClose={() => setPendingDeleteId(null)}
+        title="Delete payment"
+        subtitle={pendingDeleteLiability?.name || 'Unknown loan'}
+      >
+        {pendingDeletePayment && (
+          <>
+            <div className="p-6 space-y-3 text-sm text-primary-700">
+              <p>
+                This removes the <span className="font-bold">{formatCurrency(pendingDeletePayment.amount, currency)}</span>
+                {' '}payment logged on <span className="font-bold">{shortDate(pendingDeletePayment.date)}</span>
+                {' '}covering <span className="font-bold">{monthLabel(pendingDeletePayment.forMonth)}</span>.
+              </p>
+              {pendingDeletePayment.kind === 'opening' && (
+                <p className="p-3 rounded-xl bg-amber-50 text-amber-800 border border-amber-100 text-xs">
+                  This is the <span className="font-bold">opening balance</span> carried over when payments were first enabled.
+                  Deleting it drops the loan's "paid so far" by {formatCurrency(pendingDeletePayment.amount, currency)}.
+                </p>
+              )}
+              {pendingDeleteReceipt && !pendingDeleteReceiptIsShared && (
+                <p className="text-xs text-primary-500">
+                  The attached receipt (<span className="font-bold">{pendingDeleteReceipt.fileName}</span>) will also
+                  be removed from browser storage — no other payment references it.
+                </p>
+              )}
+              {pendingDeleteReceipt && pendingDeleteReceiptIsShared && (
+                <p className="text-xs text-primary-500">
+                  The attached receipt (<span className="font-bold">{pendingDeleteReceipt.fileName}</span>) is shared
+                  with another payment and will be kept.
+                </p>
+              )}
+            </div>
+            <div className="p-6 bg-primary-50 border-t border-primary-100 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button
+                onClick={() => setPendingDeleteId(null)}
+                className="px-6 py-3 rounded-xl text-primary-600 font-bold hover:bg-primary-100 transition-colors min-h-11"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  onDeletePayment(pendingDeletePayment.id);
+                  setPendingDeleteId(null);
+                }}
+                className="px-6 py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 transition-colors min-h-11"
+              >
+                Delete payment
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
     </div>
   );
 };
@@ -262,7 +335,8 @@ const History: React.FC<{
   dateTo: string;
   receiptFilter: ReceiptFilter;
   onViewReceipt: (receiptId: string) => void;
-}> = ({ payments, liabilityById, receiptById, currency, liabilityFilter, dateFrom, dateTo, receiptFilter, onViewReceipt }) => {
+  onRequestDelete: (paymentId: string) => void;
+}> = ({ payments, liabilityById, receiptById, currency, liabilityFilter, dateFrom, dateTo, receiptFilter, onViewReceipt, onRequestDelete }) => {
   // Opening payments are shown too — they're part of the history — but tagged so
   // the user can tell them apart from regular logged payments.
   const rows = useMemo(() => {
@@ -298,6 +372,7 @@ const History: React.FC<{
               <th className="text-right p-4">Amount</th>
               <th className="text-left p-4">Reference</th>
               <th className="text-right p-4">Receipt</th>
+              <th className="p-4 w-10"><span className="sr-only">Delete</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-primary-100">
@@ -336,6 +411,16 @@ const History: React.FC<{
                         Missing
                       </span>
                     )}
+                  </td>
+                  <td className="p-2 text-right">
+                    <button
+                      onClick={() => onRequestDelete(p.id)}
+                      className="p-2 rounded-lg text-primary-300 hover:text-red-600 hover:bg-red-50 transition-colors min-h-9 min-w-9 inline-flex items-center justify-center"
+                      aria-label={`Delete payment of ${formatCurrency(p.amount, currency)} on ${shortDate(p.date)}`}
+                      title="Delete payment"
+                    >
+                      <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    </button>
                   </td>
                 </tr>
               );
